@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://www.psiquiatraemcampinas.com/</loc>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://www.psiquiatraemcampinas.com/assets/whatsapp-share-card.jpg</image:loc>
+      <image:title>Consultório Dr. Humberto Calicchio - Psiquiatria e Psicanálise em Campinas</image:title>
+      <image:caption>Edifício Prime Office Plaza, Bairro Guanabara, Campinas - SP</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://www.psiquiatraemcampinas.com/assets/consultorio/dr-humberto-foto-1-fachada-prime.jpg</image:loc>
+      <image:title>Fachada Edifício Prime Office Plaza — Guanabara, Campinas</image:title>
+      <image:caption>Consultório do Dr. Humberto Calicchio na Rua Clóvis Beviláqua, 243, Guanabara, Campinas - SP</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://www.psiquiatraemcampinas.com/assets/consultorio/dr-humberto-foto-2-poltronas-escuta.jpg</image:loc>
+      <image:title>Poltronas de Escuta Psiquiátrica e Psicanálise em Campinas</image:title>
+      <image:caption>Ambiente reservado para consultas de 90 minutos e psicoterapia de orientação analítica</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://www.psiquiatraemcampinas.com/assets/consultorio/dr-humberto-foto-3-mesa-atendimento.jpg</image:loc>
+      <image:title>Mesa de Atendimento Clínico — Dr. Humberto Calicchio</image:title>
+      <image:caption>Consultório particular de psiquiatria em Campinas com formação pela UNICAMP</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://www.psiquiatraemcampinas.com/assets/consultorio/dr-humberto-foto-4-ambiente-clinico.jpg</image:loc>
+      <image:title>Ambiente Clínico e Acolhimento — Consultório Particular</image:title>
+      <image:caption>Espaço planejado com acústica reservada e conforto para adultos e idosos</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://www.psiquiatraemcampinas.com/assets/consultorio/dr-humberto-foto-5-biblioteca-estudos.jpg</image:loc>
+      <image:title>Biblioteca Médica de Psiquiatria e Psicanálise</image:title>
+      <image:caption>Acervo técnico de psiquiatria clínica, psicofarmacologia e psicanálise</image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.psiquiatraemcampinas.com/conversor-cid.html</loc>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://www.psiquiatraemcampinas.com/checklist-consulta.html</loc>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+</urlset>
