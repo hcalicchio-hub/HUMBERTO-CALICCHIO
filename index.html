@@ -74,56 +74,143 @@
               ? '/api/chat'
               : BACKEND_URL;
 
-            // Attempt backend call with a fast 2.2-second timeout controller
-            var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-            var timeoutId = null;
-            var newInit = Object.assign({}, init);
-            if (controller) {
-              newInit.signal = controller.signal;
-              timeoutId = setTimeout(function() {
-                try { controller.abort(); } catch(e) {}
-              }, 2200);
-            }
+            var DISCLAIMER_KEY = 'dr_calicchio_disclaimer_last_shown';
+            var DISCLAIMER_TTL = 24 * 60 * 60 * 1000;
+            var lastDisclaimerAt = 0;
+            try { lastDisclaimerAt = parseInt(localStorage.getItem(DISCLAIMER_KEY) || '0', 10) || 0; } catch(e) {}
+            var disclaimerAlreadyShown = Boolean(lastDisclaimerAt && (Date.now() - lastDisclaimerAt < DISCLAIMER_TTL));
 
+            // Inject disclaimerAlreadyShown flag into /api/chat payload so server avoids repeating disclaimer within 24h
+            var newInit = Object.assign({}, init);
             try {
-              var response = await origFetch(targetUrl, newInit);
-              if (timeoutId) clearTimeout(timeoutId);
-              if (response && response.ok) {
-                return response;
+              if (newInit && newInit.body && typeof newInit.body === 'string') {
+                var parsedBody = JSON.parse(newInit.body);
+                parsedBody.disclaimerAlreadyShown = disclaimerAlreadyShown;
+                newInit.body = JSON.stringify(parsedBody);
               }
-            } catch (netErr) {
-              if (timeoutId) clearTimeout(timeoutId);
-              console.warn('[Milena AI] Nuvem em standby ou iniciando. Motor autônomo local ativado com resposta instantânea.');
+            } catch(e) {}
+
+            // Parse user message up front so recess / new-case / emergency / known clinic topics
+            // are ALWAYS answered with the up-to-date 2026/2027 rules (never overridden by an older cloud backend)
+            var payload = {};
+            try {
+              if (init && init.body) {
+                payload = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
+              }
+            } catch(e) {}
+            var msgs = payload.messages || [];
+            var lastMsg = payload.message || (msgs.length > 0 ? msgs[msgs.length - 1].content : '');
+            var q = (lastMsg || '').toLowerCase();
+
+            var isPriorityLocalTopic =
+              q.includes('recesso') || q.includes('férias') || q.includes('ferias') ||
+              q.includes('dezembro') || q.includes('janeiro') || q.includes('final de ano') ||
+              q.includes('fim de ano') || q.includes('natal') || q.includes('ano novo') ||
+              q.includes('caso novo') || q.includes('casos novos') || q.includes('novo paciente') ||
+              q.includes('agendar') || q.includes('marcar') || q.includes('agenda') ||
+              q.includes('disponibilidade') || q.includes('horário') || q.includes('horario') ||
+              q.includes('suicid') || q.includes('me matar') || q.includes('quero morrer') ||
+              q.includes('emergência') || q.includes('emergencia') || q.includes('urgência') ||
+              q.includes('urgencia') || q.includes('pronto atendimento') || q.includes('pronto-atendimento') ||
+              q.includes('pronto socorro') || q.includes('pronto-socorro') || q.includes('crise') || q.includes('socorro');
+
+            var isStaticProdHost = !(window.location.hostname.includes('render.com') || window.location.hostname === 'localhost');
+
+            // Only call remote backend if NOT a priority recess/emergency topic on static GitHub Pages
+            if (!(isStaticProdHost && isPriorityLocalTopic)) {
+              var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+              var timeoutId = null;
+              if (controller) {
+                newInit.signal = controller.signal;
+                timeoutId = setTimeout(function() {
+                  try { controller.abort(); } catch(e) {}
+                }, 2200);
+              }
+
+              try {
+                var response = await origFetch(targetUrl, newInit);
+                if (timeoutId) clearTimeout(timeoutId);
+                if (response && response.ok) {
+                  try {
+                    var resData = await response.clone().json();
+                    var rawReply = resData.reply || resData.content || '';
+                    if (disclaimerAlreadyShown && rawReply) {
+                      var cleaned = rawReply
+                        .replace(/📋 \*Aviso Inicial & Resguardo de Sigilo Médico[\s\S]*?calicchio@hotmail\.com\)\.?\s*(?:---\s*)?/gi, '')
+                        .replace(/\n*(?:Lembrando que )?[Nn]ão (?:há|utilizamos) sistemas? de autoagendamento:[\s\S]*?(?:finalizar as suas demandas|acolher suas demandas|esclarecer qualquer dúvida adicional)\.?/gi, '')
+                        .trim();
+                      resData.reply = cleaned || rawReply;
+                      resData.content = resData.reply;
+                      return new Response(JSON.stringify(resData), {
+                        status: 200,
+                        headers: { 'Content-Type': 'application/json' }
+                      });
+                    }
+                    if (!disclaimerAlreadyShown) {
+                      try { localStorage.setItem(DISCLAIMER_KEY, String(Date.now())); } catch(e) {}
+                    }
+                  } catch(e) {}
+                  return response;
+                }
+              } catch (netErr) {
+                if (timeoutId) clearTimeout(timeoutId);
+                console.warn('[Milena AI] Nuvem em standby ou iniciando. Motor autônomo local ativado com resposta instantânea.');
+              }
             }
 
             // Client-side intelligent autonomous engine (100% resilient offline or online)
             try {
-              var payload = {};
-              if (init && init.body) {
-                payload = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
-              }
-              var msgs = payload.messages || [];
-              var lastMsg = payload.message || (msgs.length > 0 ? msgs[msgs.length - 1].content : '');
-              var q = (lastMsg || '').toLowerCase();
 
-              var reply = "Olá! Sou a secretária Milena, assistente virtual do consultório particular do Dr. Humberto Calicchio em Campinas/SP (CRM-SP 100468 / RQE 31774).\n\n" +
-                "O Dr. Humberto realiza a **Primeira Consulta exclusivamente presencial no consultório em Campinas** (com 90 minutos de escuta médica e psicanalítica profunda; atendimentos por telemedicina são estritamente restritos para continuidade e retornos após a avaliação inicial presencial):\n\n" +
-                "💳 **Primeira Consulta (90 minutos):** R$ 900,00 (atendimento exclusivamente particular).\n" +
-                "🧾 **Recibo para Reembolso:** Fornecemos recibo médico detalhado com CRM e RQE para reembolso no seu convênio e dedução no IRPF.\n" +
-                "📅 **Dias de Atendimento:** Segundas, Terças e Quintas-feiras, e em Sextas-feiras pré-agendadas (23/10, 27/11 e 18/12), das 08h às 19h.\n" +
-                "🏢 **Localização:** Edifício Prime Office Plaza (Rua Clóvis Bevilacqua, 243, Sala 06 — Jardim Guanabara, Campinas/SP).\n\n" +
-                "Como posso te ajudar hoje? Deseja informações sobre agendamento, reembolso ou localização?";
+              var rmcEmergencyBlock =
+                "🏥 **Pronto-Atendimentos Psiquiátricos na Região Metropolitana de Campinas (RMC):**\n" +
+                "• 📞 **CVV — Apoio Emocional 24h:** Ligue **188** (gratuito e sigiloso)\n" +
+                "• 🚑 **SAMU — Emergência Médica 24h:** Ligue **192**\n" +
+                "• **Rede Pública (SUS — 24h):**\n" +
+                "  - **CAPS III 24h (Rede Cândido Ferreira / Prefeitura de Campinas):** acolhimento de crises 24h por demanda espontânea (CAPS III Esperança — Taquaral; David Capistrano — Vista Alegre; Estação — Jd. Eulina; Integração — Jd. Pauliceia; Novo Tempo — Jd. Novo Campos Elíseos)\n" +
+                "  - **Pronto-Socorro do HC UNICAMP** (Cidade Universitária — Barão Geraldo)\n" +
+                "  - **Hospital Municipal Dr. Mário Gatti** (Parque Itália) e **UPAs 24h** de Campinas e cidades da RMC (Valinhos, Vinhedo, Paulínia, Indaiatuba, Sumaré, Hortolândia e Americana)\n" +
+                "• **Rede Privada e Convênios (confirmar cobertura do seu plano):**\n" +
+                "  - **Hospital PUC-Campinas** (Pronto-Socorro com atendimento psiquiátrico)\n" +
+                "  - **Hospital Samaritano Campinas** (Pronto-Socorro com retaguarda em saúde mental)\n" +
+                "  - **CIAPsi — Hospital-Dia e Atenção Psiquiátrica** (Nova Campinas e Valinhos)\n" +
+                "  - **Clínicas de retaguarda na RMC:** Instituto Indaiá (Indaiatuba), Clínica Vivência e Hospital Maya";
 
-              var dynamicOptions = ["Agendar Consulta (90 min)", "Como funciona o Reembolso?", "Localização do Consultório"];
+              var recessBlock =
+                "📅 **Calendário de Final de Ano (2026/2027) e Novos Agendamentos:**\n\n" +
+                "• **Atendimento em 2026:** O Dr. Humberto Calicchio atenderá até o dia **18 de dezembro de 2026 (sexta-feira)**.\n" +
+                "• **Retorno das atividades usuais:** Dia **11 de janeiro de 2027 (segunda-feira)**.\n" +
+                "• **Casos Novos (1ª Consulta):** Devido à alta demanda e ao volume intenso de atendimentos neste final de ano, **não estamos agendando casos novos neste período**. Pedimos a gentileza de **retornar o contato após o dia 11 de janeiro de 2027** para averiguar a disponibilidade de agendamento.\n" +
+                "• **Recesso (18/12/2026 a 11/01/2027):** Para pacientes já em acompanhamento, serão respondidas apenas questões pontuais de urgência, podendo haver uma **lacuna de 2 a 3 dias** para resposta.\n\n" +
+                "⚠️ **Em caso de urgência ou emergência psiquiátrica aguda:**\n\n" + rmcEmergencyBlock;
 
-              if (q.includes('preço') || q.includes('preco') || q.includes('valor') || q.includes('quanto custa') || q.includes('honorário') || q.includes('honorario') || q.includes('pagamento') || q.includes('cartão') || q.includes('cartao') || q.includes('pix') || q.includes('90 min') || q.includes('duração') || q.includes('duracao')) {
+              var introPrefix = disclaimerAlreadyShown
+                ? ""
+                : "Olá! Sou a assistente virtual do consultório particular do Dr. Humberto Calicchio em Campinas/SP (CRM-SP 100468 / RQE 31774).\n\n";
+
+              var reply = introPrefix +
+                "📅 **Aviso de Final de Ano:** Atendimentos em 2026 até **18/12/2026**, com retorno em **11/01/2027 (segunda-feira)**. Devido à alta demanda de final de ano, **não estamos agendando casos novos** neste período — por gentileza, retorne o contato após **11/01/2027**.\n\n" +
+                "💳 **Primeira Consulta (90 min presencial):** R$ 900,00 particular, com recibo detalhado para reembolso no convênio e IRPF.\n" +
+                "🏢 **Localização:** Edifício Prime Office Plaza (Rua Clóvis Bevilacqua, 243, Sala 06 — Guanabara, Campinas/SP).\n\n" +
+                "Como posso te ajudar hoje?";
+
+              var dynamicOptions = ["Recesso 2026/2027", "Pronto-Atendimentos RMC", "Valores e Reembolso"];
+
+              if (q.includes('suicid') || q.includes('me matar') || q.includes('quero morrer') || q.includes('emergência') || q.includes('emergencia') || q.includes('urgência') || q.includes('urgencia') || q.includes('pronto atendimento') || q.includes('pronto-atendimento') || q.includes('pronto socorro') || q.includes('pronto-socorro') || q.includes('crise') || q.includes('socorro')) {
+                reply = "⚠️ **Atendimento de Urgência e Emergência Psiquiátrica (24h):**\n\n" +
+                  "O consultório atende exclusivamente com hora marcada (e estará em recesso de **18/12/2026 a 11/01/2027**, respondendo questões pontuais de pacientes em acompanhamento com possível lacuna de 2 a 3 dias). Em caso de crise aguda ou urgência imediata, procure agora um pronto-atendimento 24h:\n\n" +
+                  rmcEmergencyBlock;
+                dynamicOptions = ["Recesso 2026/2027", "Canal Direto (E-mail)", "Localização do Consultório"];
+              } else if (q.includes('recesso') || q.includes('férias') || q.includes('ferias') || q.includes('dezembro') || q.includes('janeiro') || q.includes('final de ano') || q.includes('fim de ano') || q.includes('natal') || q.includes('ano novo') || q.includes('caso novo') || q.includes('casos novos') || q.includes('novo paciente') || q.includes('agendar') || q.includes('marcar') || q.includes('agenda') || q.includes('disponibilidade') || q.includes('horário') || q.includes('horario') || q.includes('dias') || q.includes('quando atende')) {
+                reply = recessBlock;
+                dynamicOptions = ["Pronto-Atendimentos RMC", "Valores e Reembolso", "Localização do Consultório"];
+              } else if (q.includes('preço') || q.includes('preco') || q.includes('valor') || q.includes('quanto custa') || q.includes('honorário') || q.includes('honorario') || q.includes('pagamento') || q.includes('cartão') || q.includes('cartao') || q.includes('pix') || q.includes('90 min') || q.includes('duração') || q.includes('duracao')) {
                 reply = "💳 **Valores e Formas de Pagamento:**\n\n" +
                   "• **Primeira Consulta (90 minutos):** O investimento é de **R$ 900,00** (atendimento exclusivamente particular).\n" +
                   "• **Consultas seguintes:** A periodicidade e os honorários são combinados diretamente com o Dr. Humberto após a consulta inicial, de acordo com o plano terapêutico.\n" +
                   "• **Formas de Pagamento:** Pix, Cartão de Débito, Cartão de Crédito ou Dinheiro.\n" +
-                  "• **Reembolso no Convênio:** Emitimos Nota Fiscal e Recibo Médico oficial com CRM-SP 100468 e RQE 31774 para solicitação de reembolso no seu plano de saúde (Amil, Bradesco, SulAmérica, Unimed, etc.) e declaração no IRPF.\n\n" +
-                  "Qual dia ou período (manhã ou tarde) seria mais conveniente para você?";
-                dynamicOptions = ["Agendar Primeira Consulta", "Dias e Horários Disponíveis", "Como pedir Reembolso"];
+                  "• **Reembolso no Convênio:** Emitimos Nota Fiscal e Recibo Médico oficial com CRM-SP 100468 e RQE 31774 para solicitação de reembolso no seu plano de saúde e declaração no IRPF.\n\n" +
+                  "*(Lembrando que, devido à alta demanda de final de ano, os agendamentos de casos novos serão retomados após 11/01/2027.)*";
+                dynamicOptions = ["Recesso 2026/2027", "Como pedir Reembolso", "Localização do Consultório"];
               } else if (q.includes('unimed') || q.includes('convenio') || q.includes('convênio') || q.includes('plano') || q.includes('reembolso') || q.includes('bradesco') || q.includes('sulamerica') || q.includes('amil') || q.includes('notredame') || q.includes('porto seguro') || q.includes('recibo') || q.includes('nota fiscal')) {
                 reply = "🧾 **Convênios e Reembolso Médico:**\n\n" +
                   "O consultório do Dr. Humberto Calicchio é **exclusivamente particular** (não atendemos diretamente por guias de convênios).\n\n" +
@@ -131,22 +218,11 @@
                   "1. Você realiza a consulta e recebe nosso **Recibo Médico oficial com CRM-SP 100468 e RQE 31774** discriminado.\n" +
                   "2. Você anexa o recibo no aplicativo ou site do seu convênio.\n" +
                   "3. O plano reembolsa o valor total ou parcial diretamente na sua conta corrente.\n" +
-                  "4. O documento também é 100% dedutível no seu Imposto de Renda (IRPF).\n\n" +
-                  "Deseja verificar os horários para agendamento?";
-                dynamicOptions = ["Ver Dias e Horários", "Valor da Consulta (90 min)", "Falar no WhatsApp"];
-              } else if (q.includes('horário') || q.includes('horario') || q.includes('dias') || q.includes('quando atende') || q.includes('agendar') || q.includes('marcar') || q.includes('agenda') || q.includes('disponibilidade') || q.includes('consulta')) {
-                reply = "📅 **Dias e Horários de Atendimento no Consultório:**\n\n" +
-                  "O Dr. Humberto atende com hora marcada nos seguintes dias:\n" +
-                  "• **Segundas-feiras:** das 08h às 19h\n" +
-                  "• **Terças-feiras:** das 08h às 19h\n" +
-                  "• **Quintas-feiras:** das 08h às 19h\n" +
-                  "• **Sextas-feiras pré-agendadas até o fim do ano:** 23/10, 27/11 e 18/12 (das 08h às 19h)\n" +
-                  "*(O consultório não abre às quartas-feiras para atendimento)*\n\n" +
-                  "Qual desses dias e períodos (manhã ou tarde) melhor se encaixa na sua rotina?";
-                dynamicOptions = ["Segunda-feira", "Terça-feira", "Quinta-feira"];
+                  "4. O documento também é 100% dedutível no seu Imposto de Renda (IRPF).";
+                dynamicOptions = ["Recesso 2026/2027", "Valor da Consulta (90 min)", "Localização do Consultório"];
               } else if (q.includes('quarta') || q.includes('quarta-feira')) {
-                reply = "O Dr. Humberto **não realiza atendimentos às quartas-feiras**.\n\nOs atendimentos presenciais no consultório acontecem às **Segundas, Terças e Quintas-feiras**, e em **Sextas-feiras selecionadas**, das 08h às 19h.\n\nQual desses outros dias ficaria melhor para você?";
-                dynamicOptions = ["Segunda-feira", "Terça-feira", "Quinta-feira"];
+                reply = "O Dr. Humberto **não realiza atendimentos às quartas-feiras**.\n\nOs atendimentos presenciais regulares acontecem às **Segundas, Terças e Quintas-feiras**, e em **Sextas-feiras selecionadas**, das 08h às 19h (atendimento em 2026 até **18/12/2026**, com retorno em **11/01/2027**).";
+                dynamicOptions = ["Recesso 2026/2027", "Valores e Reembolso", "Localização do Consultório"];
               } else if (q.includes('endereço') || q.includes('endereco') || q.includes('local') || q.includes('onde fica') || q.includes('como chegar') || q.includes('localização') || q.includes('localizacao') || q.includes('estacionamento') || q.includes('mapa') || q.includes('bairro') || q.includes('guanabara')) {
                 reply = "🏢 **Endereço e Estrutura do Consultório:**\n\n" +
                   "📍 **Edifício Prime Office Plaza**\n" +
@@ -154,50 +230,50 @@
                   "• **Referência:** Próximo à Universidade Presbiteriana Mackenzie e à Avenida Brasil.\n" +
                   "• **Estacionamento:** O edifício conta com 4 vagas na frente do prédio para pacientes (sem manobrista), além de ser muito fácil e tranquilo estacionar na própria rua arborizada em frente.\n" +
                   "• **Acessibilidade:** Prédio moderno com portaria, elevadores amplos e acessibilidade completa.";
-                dynamicOptions = ["Como Agendar", "Valores e Formas de Pagamento", "Falar no WhatsApp"];
+                dynamicOptions = ["Recesso 2026/2027", "Valores e Formas de Pagamento", "Pronto-Atendimentos RMC"];
               } else if (q.includes('online') || q.includes('telemedicina') || q.includes('teleconsulta') || q.includes('vídeo') || q.includes('video') || q.includes('distância') || q.includes('distancia') || q.includes('outra cidade') || q.includes('exterior')) {
                 reply = "🌐 **Atendimento Presencial e Telemedicina:**\n\n" +
                   "A **primeira consulta com o Dr. Humberto é realizada exclusivamente de forma presencial** no consultório em Campinas (Edifício Prime Office Plaza, Guanabara), com 90 minutos de avaliação diagnóstica e psicanalítica profunda.\n\n" +
                   "• **Continuidade por Telemedicina:** A modalidade online é reservada para consultas de retorno e acompanhamento, combinada diretamente com o médico após a avaliação inicial presencial.\n" +
                   "• **Receita Digital:** Prescrições com certificado digital ICP-Brasil enviadas por SMS/e-mail para farmácias em todo o Brasil.\n" +
                   "• **Recibo Médico:** Emitido com CRM e RQE para reembolso no convênio e IRPF.";
-                dynamicOptions = ["Agendar Consulta Presencial", "Valores e Pagamento", "Falar no WhatsApp"];
+                dynamicOptions = ["Recesso 2026/2027", "Valores e Pagamento", "Localização do Consultório"];
               } else if (q.includes('especialista') || q.includes('especialidade') || q.includes('subespecialidade') || q.includes('área de atuação') || q.includes('area de atuacao')) {
-                reply = "Olá! O Dr. Humberto Calicchio é médico psiquiatra (formado pela UNICAMP — CRM-SP 100468 / RQE 31774) com subespecialidade médica oficial titulada em **Psicoterapia de Orientação Analítica**.\n\n" +
-                  "O que muitos pacientes buscam como 'especialidade' em certas doenças é, na verdade, plenamente refletido na trajetória dele: são **quase 26 anos de vasta experiência clínica** e estudo aprofundado no tratamento das enfermidades detalhadas em nosso site (como Ansiedade, Pânico, Depressão, Transtorno Bipolar, TOC, investigação de TEA e TDAH no adulto, Insônia e Burnout).\n\n" +
-                  "Deseja orientações sobre a primeira consulta de 90 minutos ou agendamento?";
-                dynamicOptions = ["Agendar Consulta (90 min)", "Valores e Reembolso", "Localização do Consultório"];
+                reply = "O Dr. Humberto Calicchio é médico psiquiatra (formado pela UNICAMP — CRM-SP 100468 / RQE 31774) com subespecialidade médica oficial titulada em **Psicoterapia de Orientação Analítica**.\n\n" +
+                  "Sua experiência de **quase 26 anos de prática clínica** abrange o tratamento das enfermidades detalhadas no site (Ansiedade, Pânico, Depressão, Transtorno Bipolar, TOC, investigação de TEA e TDAH no adulto, Insônia e Burnout).";
+                dynamicOptions = ["Recesso 2026/2027", "Valores e Reembolso", "Localização do Consultório"];
               } else if (q.includes('criança') || q.includes('crianca') || q.includes('adolescente') || q.includes('menor de idade') || q.includes('infantil') || q.includes('idade mínima') || q.includes('idade minima') || q.includes('faixa etária') || q.includes('faixa etaria')) {
                 reply = "👥 **Público Atendido (Exclusivamente Adultos):**\n\n" +
                   "Informamos que o Dr. Humberto atende **exclusivamente pacientes adultos (maiores de 18 anos)**.\n\n" +
                   "O consultório não realiza atendimentos a crianças ou adolescentes. Caso necessite de acolhimento infantojuvenil, recomendamos procurar profissionais titulados em Psiquiatria da Infância e da Adolescência ou Neuropediatria.";
-                dynamicOptions = ["Consulta para Adultos (90 min)", "Valores e Reembolso", "Voltar ao Início"];
+                dynamicOptions = ["Recesso 2026/2027", "Valores e Reembolso", "Localização do Consultório"];
               } else if (q.includes('tea') || q.includes('autismo') || q.includes('asperger') || q.includes('espectro')) {
                 reply = "🧩 **Avaliação de TEA (Transtorno do Espectro Autista) no Adulto:**\n\n" +
                   "Sim, o Dr. Humberto Calicchio realiza avaliação diagnóstica minuciosa, acolhedora e individualizada de Autismo / TEA em adultos, além de transtornos comórbidos.\n\n" +
-                  "A primeira consulta de **90 minutos** permite investigar todo o histórico de neurodesenvolvimento, sensorialidade, comunicação social e máscaras sociais (camouflaging), com laudos técnicos quando indicado.";
-                dynamicOptions = ["Agendar Avaliação TEA", "Valor da Consulta (90 min)", "Localização"];
+                  "A primeira consulta de **90 minutos** permite investigar todo o histórico de neurodesenvolvimento, sensorialidade, comunicação social e máscaras sociais (camouflaging). *(Novos agendamentos serão retomados após 11/01/2027.)*";
+                dynamicOptions = ["Recesso 2026/2027", "Valor da Consulta (90 min)", "Localização"];
               } else if (q.includes('tdah') || q.includes('atenção') || q.includes('atencao') || q.includes('concentração') || q.includes('ritalin') || q.includes('venvanse') || q.includes('hiperat')) {
                 reply = "🧠 **Diagnóstico e Manejo do TDAH no Adulto:**\n\n" +
-                  "O Dr. Humberto Calicchio é especialista na identificação e tratamento do TDAH em adultos. A consulta de 90 minutos investiga a trajetória acadêmica, profissional e atencional do paciente, definindo a intervenção farmacológica e psicoterapêutica adequada.";
-                dynamicOptions = ["Agendar Consulta TDAH", "Valores e Formas de Pagamento", "Falar no WhatsApp"];
+                  "O Dr. Humberto Calicchio realiza avaliação clínica detalhada do TDAH em adultos na consulta inicial de 90 minutos. *(Devido à alta demanda de final de ano, novos agendamentos serão retomados após 11/01/2027.)*";
+                dynamicOptions = ["Recesso 2026/2027", "Valores e Formas de Pagamento", "Localização"];
               } else if (q.includes('sigilo') || q.includes('confidencial') || q.includes('íntimo') || q.includes('intimo') || q.includes('direto com o médico') || q.includes('email') || q.includes('e-mail') || q.includes('pessoal')) {
                 reply = "🔒 **Canal Exclusivo e Direto com o Dr. Humberto Calicchio:**\n\n" +
                   "Para uma via direta e estritamente sigilosa diretamente com o médico, envie um e-mail para:\n\n" +
                   "✉️ **calicchio@hotmail.com**\n\n" +
                   "ℹ️ *O Dr. Humberto tem acesso a este canal e ao WhatsApp do consultório, mas a nossa secretária Milena também tem. Por isso, qualquer assunto confidencial ou reservado que você queira que apenas o médico veja deve ser encaminhado exclusivamente para o e-mail pessoal acima.*";
-                dynamicOptions = ["Agendar Consulta", "Localização do Consultório", "Voltar ao Início"];
+                dynamicOptions = ["Recesso 2026/2027", "Localização do Consultório", "Valores e Reembolso"];
               } else if (q.includes('remédio') || q.includes('remedio') || q.includes('receita') || q.includes('medicamento') || q.includes('atestado') || q.includes('laudo')) {
                 reply = "💊 **Receitas, Medicamentos e Laudos:**\n\n" +
                   "Em estrito respeito às normas do Conselho Federal de Medicina (CFM), a emissão de receitas de controle especial, renovações de medicamentos, laudos e atestados médicos exige avaliação médica em consulta prévia com o Dr. Humberto.";
-                dynamicOptions = ["Agendar Consulta", "Falar com a Secretária", "Valores e Horários"];
+                dynamicOptions = ["Recesso 2026/2027", "Canal Direto (E-mail)", "Valores e Horários"];
               } else if (q.includes('sus') || q.includes('gratuito') || q.includes('de graça') || q.includes('publico') || q.includes('público') || q.includes('sem dinheiro') || q.includes('sem condições')) {
                 reply = "🏥 **Atendimento na Rede Pública de Campinas (SUS):**\n\n" +
-                  "O Dr. Humberto atende exclusivamente em consultório particular. Caso necessite de acolhimento público e gratuito em saúde mental em Campinas:\n\n" +
-                  "• **Centros de Saúde:** Procure o Centro de Saúde mais próximo da sua residência.\n" +
-                  "• **CAPS (Centros de Atenção Psicossocial):** Unidades especializadas para acolhimento diário de saúde mental em Campinas (CAPS III Guanabara, David Capistrano, etc.).";
-                dynamicOptions = ["Consulta Particular (90 min)", "Valores", "Voltar ao Início"];
+                  "O Dr. Humberto atende exclusivamente em consultório particular. Na rede pública gratuita (SUS) em Campinas e RMC:\n\n" +
+                  rmcEmergencyBlock;
+                dynamicOptions = ["Recesso 2026/2027", "Valores", "Localização"];
               }
+
+              try { if (!disclaimerAlreadyShown) localStorage.setItem(DISCLAIMER_KEY, String(Date.now())); } catch(e) {}
 
               var fallbackData = {
                 reply: reply,
@@ -257,7 +333,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Psiquiatra em Campinas — Dr. Humberto Calicchio | CRM-SP 100468</title>
-    <meta name="description" content="Psiquiatra e Psicanalista em Campinas formado pela UNICAMP (CRM-SP 100468 / RQE 31774). Consultas de 90 min no Edifício Prime Office Plaza (Guanabara). Tratamento particular para ansiedade, depressão, pânico e TEA." />
+    <meta name="description" content="Psiquiatra e Psicanalista em Campinas (UNICAMP, CRM-SP 100468). Consultas de 90 min no Guanabara (ansiedade, depressão, TEA) e Tabela CID-11 para médicos." />
     
     <!-- Favicon & Brand Icons: Logotipo Oficial Dr. Humberto Calicchio (Em estrita conformidade com as Diretrizes do Google Search) -->
     <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
@@ -308,7 +384,7 @@
     </script>
 
     <!-- Meta Palavras-Chave & SEO Local Campinas -->
-    <meta name="keywords" content="psiquiatra campinas, psiquiatra em campinas, psiquiatra guanabara campinas, psicanalista campinas, dr humberto calicchio, crm-sp 100468, rqe 31774, tratamento ansiedade campinas, tratamento depressao campinas, ed prime office plaza campinas, psiquiatra unicamp campinas, consulta psiquiatrica 90 minutos, psicanalise winnicott campinas, avaliacao tea adulto campinas, tdah adulto campinas, psiquiatra cambui campinas" />
+    <meta name="keywords" content="psiquiatra campinas, psiquiatra em campinas, psiquiatra guanabara campinas, psicanalista campinas, dr humberto calicchio, crm-sp 100468, rqe 31774, tratamento ansiedade campinas, tratamento depressao campinas, ed prime office plaza campinas, psiquiatra unicamp campinas, consulta psiquiatrica 90 minutos, psicanalise winnicott campinas, avaliacao tea adulto campinas, tdah adulto campinas, psiquiatra cambui campinas, tabela cid-11 psiquiatria, conversor cid-10 cid-11 medicos" />
 
     <!-- Canonical URL & Indexation for www.psiquiatraemcampinas.com -->
     <link rel="canonical" href="https://www.psiquiatraemcampinas.com/" />
@@ -322,7 +398,7 @@
     <meta property="og:locale" content="pt_BR" />
     <meta property="og:url" content="https://www.psiquiatraemcampinas.com/" />
     <meta property="og:title" content="Psiquiatra em Campinas — Dr. Humberto Calicchio | CRM-SP 100468 RQE 31774" />
-    <meta property="og:description" content="Consultório do Dr. Humberto Calicchio (CRM-SP 100468 / RQE 31774), médico psiquiatra e psicanalista formado pela UNICAMP. Atendimento particular a ansiedade, depressão, pânico e TEA no Edifício Prime Office Plaza (Guanabara, Campinas - SP)." />
+    <meta property="og:description" content="Consultório do Dr. Humberto Calicchio (UNICAMP, CRM-SP 100468 / RQE 31774) no Guanabara, Campinas. Consultas de 90 min para ansiedade, depressão, pânico e TEA, além da Tabela Conversora CID-11 gratuita para médicos." />
     <meta property="og:image" content="https://www.psiquiatraemcampinas.com/assets/whatsapp-share-card.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -331,7 +407,7 @@
     <!-- Twitter Cards - Optimized for High-Engagement Sharing -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Psiquiatra em Campinas — Dr. Humberto Calicchio | CRM-SP 100468" />
-    <meta name="twitter:description" content="Consultório médico no Edifício Prime Office Plaza, Guanabara, Campinas - SP. Consultas de 90 min para ansiedade, depressão e TEA no adulto. CRM-SP 100468 | RQE 31774." />
+    <meta name="twitter:description" content="Psiquiatra e Psicanalista em Campinas (UNICAMP, CRM-SP 100468). Consultas de 90 min no Guanabara e Tabela Conversora CID-11 gratuita para médicos." />
     <meta name="twitter:image" content="https://www.psiquiatraemcampinas.com/assets/whatsapp-share-card.jpg" />
     <meta name="twitter:image:alt" content="Consultório Dr. Humberto Calicchio Psiquiatra em Campinas" />
 
@@ -371,6 +447,71 @@
         #mobile-sticky-action-bar {
           bottom: max(0.85rem, env(safe-area-inset-bottom, 0.85rem)) !important;
           z-index: 9999 !important;
+        }
+      }
+      /* Espaçamento harmonizado no cabeçalho: mantém o selo CRM-SP 100468 · RQE 31774 sempre visível sem sobrepor "Filosofia" */
+      #site-header > div {
+        max-width: 1560px !important;
+      }
+      @media (min-width: 1280px) and (max-width: 1600px) {
+        .calicchio-header-container {
+          padding-left: 12px !important;
+          padding-right: 12px !important;
+        }
+        .calicchio-header-row {
+          gap: 6px !important;
+        }
+        .calicchio-header-brand {
+          margin-right: 2px !important;
+        }
+        .calicchio-header-actions {
+          margin-left: 2px !important;
+          gap: 5px !important;
+        }
+        #header-brand-logo {
+          gap: 8px !important;
+        }
+        #header-brand-logo > div > div:first-child {
+          gap: 5px !important;
+        }
+        #header-brand-logo > div > div:first-child > span:first-child {
+          font-size: 13.5px !important;
+          white-space: nowrap !important;
+        }
+        #header-brand-logo > div > div:first-child > span:nth-child(2) {
+          display: inline-flex !important;
+          font-size: 8.5px !important;
+          padding: 1.5px 5px !important;
+          letter-spacing: 0.01em !important;
+        }
+        #header-brand-logo > div > div:nth-child(2) {
+          font-size: 10px !important;
+        }
+        #site-header nav[aria-label="Navegação Principal"] {
+          padding-left: 4px !important;
+          padding-right: 4px !important;
+          justify-content: center !important;
+        }
+        #site-header nav[aria-label="Navegação Principal"] > div {
+          gap: 8px !important;
+        }
+        #site-header nav[aria-label="Navegação Principal"] a,
+        #site-header nav[aria-label="Navegação Principal"] button {
+          font-size: 11.5px !important;
+          padding-left: 4px !important;
+          padding-right: 4px !important;
+        }
+        #cid-nav-btn {
+          padding: 5px 8px !important;
+          font-size: 11px !important;
+          margin-right: 0 !important;
+        }
+        .calicchio-header-actions > a:not(#cid-nav-btn),
+        .calicchio-header-actions > button,
+        .calicchio-header-actions > div > button {
+          font-size: 11.5px !important;
+          padding-left: 9px !important;
+          padding-right: 9px !important;
         }
       }
     </style>
@@ -780,9 +921,9 @@
       ]
     }
     </script>
-    <script type="module" crossorigin src="/assets/index-stable.js?v=real-photos-live-1012"></script>
+    <script type="module" crossorigin src="/assets/index-stable.js?v=recesso-2026-12-14"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-ZzAGmC6s.css">
-  </head>
+  <script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
   
     
 
@@ -853,7 +994,7 @@
                 </p>
               </div>
             </div>
-            <a href="/conversor-cid" style="background: linear-gradient(135deg, #7e22ce 0%, #9333ea 100%); color: #ffffff; font-weight: 700; font-size: 13px; padding: 12px 22px; border-radius: 10px; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(126, 34, 206, 0.4); border: 1px solid rgba(255, 255, 255, 0.2); flex-shrink: 0;">
+            <a href="/conversor-cid.html" style="background: linear-gradient(135deg, #7e22ce 0%, #9333ea 100%); color: #ffffff; font-weight: 700; font-size: 13px; padding: 12px 22px; border-radius: 10px; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(126, 34, 206, 0.4); border: 1px solid rgba(255, 255, 255, 0.2); flex-shrink: 0;">
               <span>Acessar Tabela CID-11</span>
               <span>➔</span>
             </a>
@@ -1106,7 +1247,7 @@
       <footer style="max-width: 896px; margin: 0 auto; padding: 32px 16px; font-size: 12px; color: #94a3b8; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
         <p style="margin: 0; font-weight: 500; color: #cbd5e1;">CRM-SP 100468 · RQE 31774</p>
         <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-          <a href="mailto:calicchio@hotmail.com" style="color: #38bdf8; text-decoration: none; font-weight: 500;">calicchio@hotmail.com</a>
+          <a href="mailto:calicchio@hotmail.com" style="color: #38bdf8; text-decoration: none; font-weight: 500;">calicchio@hotmail.com</a><span style="color: rgba(255,255,255,0.2);">•</span><a href="/conversor-cid.html" style="color: #c084fc; text-decoration: none; font-weight: 600;">🩺 Conversor CID-10 ➔ CID-11 (Área Médica)</a>
         </div>
       </footer>
     </div>
@@ -1114,24 +1255,164 @@
   (function() {
     function injectCIDButton() {
       if (document.getElementById('cid-nav-btn')) return;
-      var buttons = Array.from(document.querySelectorAll('button, a'));
+      var buttons = Array.from(document.querySelectorAll('header button, header a'));
       var portalBtn = buttons.find(function(el) {
         return el.textContent && el.textContent.trim().includes('Portal');
       });
       if (portalBtn && portalBtn.parentNode) {
+        var actionsWrap = portalBtn.parentNode;
+        var navEl = document.querySelector('#site-header nav[aria-label="Navegação Principal"]');
+        var brandLogo = document.getElementById('header-brand-logo');
+        if (actionsWrap && actionsWrap.classList) actionsWrap.classList.add('calicchio-header-actions');
+        if (brandLogo && brandLogo.parentNode && brandLogo.parentNode.classList) {
+          brandLogo.parentNode.classList.add('calicchio-header-brand');
+        }
+        if (navEl && navEl.parentNode && navEl.parentNode.classList) {
+          navEl.parentNode.classList.add('calicchio-header-row');
+          if (navEl.parentNode.parentNode && navEl.parentNode.parentNode.classList) {
+            navEl.parentNode.parentNode.classList.add('calicchio-header-container');
+          }
+        }
         var link = document.createElement('a');
         link.id = 'cid-nav-btn';
-        link.href = '/conversor-cid';
-        link.innerHTML = '<span style="font-size: 14px;">🩺</span> <span style="font-weight: 700; letter-spacing: -0.2px;">Tabela CID-11</span> <span style="font-size: 10px; font-weight: 700; background: #9333ea; color: #ffffff; padding: 2px 7px; border-radius: 9999px; margin-left: 2px; text-transform: uppercase;">Médicos</span>';
-        link.title = 'Conversor Clínico CID-10 ➔ CID-11 para Médicos e Psicólogos';
-        link.style.cssText = 'display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #ffffff; background: linear-gradient(135deg, #6b21a8 0%, #7e22ce 100%); border: 1px solid rgba(216, 180, 254, 0.5); padding: 6px 14px; border-radius: 9999px; text-decoration: none; margin-right: 8px; transition: all 0.2s ease; box-shadow: 0 2px 8px rgba(107, 33, 168, 0.35);';
+        link.href = '/conversor-cid.html';
+        link.innerHTML = '<span style="font-size: 12.5px; line-height: 1;">🩺</span> <span style="font-weight: 700; letter-spacing: -0.2px; white-space: nowrap;">Tabela CID-11</span> <span style="font-size: 9px; font-weight: 700; background: #9333ea; color: #ffffff; padding: 2px 5px; border-radius: 9999px; margin-left: 1px; text-transform: uppercase; white-space: nowrap;">Médicos</span>';
+        link.title = 'Conversor Clínico CID-10 ➔ CID-11 gratuito para Médicos e Psicólogos';
+        link.style.cssText = 'display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #ffffff; background: linear-gradient(135deg, #6b21a8 0%, #7e22ce 100%); border: 1px solid rgba(216, 180, 254, 0.45); padding: 5px 10px; border-radius: 9999px; text-decoration: none; margin-right: 2px; white-space: nowrap; flex-shrink: 0; transition: all 0.2s ease; box-shadow: 0 2px 8px rgba(107, 33, 168, 0.35);';
         link.onmouseover = function() { link.style.transform = 'translateY(-1px)'; link.style.boxShadow = '0 4px 12px rgba(126, 34, 206, 0.5)'; };
         link.onmouseout = function() { link.style.transform = 'none'; link.style.boxShadow = '0 2px 8px rgba(107, 33, 168, 0.35)'; };
-        portalBtn.parentNode.insertBefore(link, portalBtn);
+        actionsWrap.insertBefore(link, portalBtn);
       }
     }
     setInterval(injectCIDButton, 400);
+    injectCIDButton();
   })();
-</script>
+  </script>
+  <script>
+  (function() {
+    // Pop-up programado de Recesso Natalino e Boas Festas:
+    // Ativo automaticamente de 19/12/2026 00:00 até 10/01/2027 23:59:59 (horário de Brasília)
+    // Após 11/01/2027 desaparece automaticamente.
+    // Para pré-visualizar antes do período, acesse com ?preview-recesso=1
+    function initRecessoNatalinoPopup() {
+      try {
+        var params = new URLSearchParams(window.location.search || '');
+        var isPreview = params.get('preview-recesso') === '1';
+
+        var startTs = new Date('2026-12-19T00:00:00-03:00').getTime();
+        var endTs = new Date('2027-01-10T23:59:59-03:00').getTime();
+        var nowTs = Date.now();
+
+        if (!isPreview && (nowTs < startTs || nowTs > endTs)) {
+          return;
+        }
+
+        var DISMISS_KEY = 'dr_calicchio_recesso_popup_dismissed_at';
+        var DISMISS_TTL = 24 * 60 * 60 * 1000;
+        if (!isPreview) {
+          var dismissedAt = parseInt(localStorage.getItem(DISMISS_KEY) || '0', 10) || 0;
+          if (dismissedAt && (nowTs - dismissedAt < DISMISS_TTL)) {
+            return;
+          }
+        }
+
+        if (document.getElementById('recesso-natalino-popup')) return;
+
+        var isDark = document.documentElement.classList.contains('dark');
+        var overlay = document.createElement('div');
+        overlay.id = 'recesso-natalino-popup';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-labelledby', 'recesso-popup-title');
+        overlay.style.cssText =
+          'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;' +
+          'background:rgba(15,23,42,0.68);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);' +
+          'opacity:0;transition:opacity 0.25s ease;font-family:"Plus Jakarta Sans",system-ui,-apple-system,sans-serif;';
+
+        var surfaceBg = isDark ? '#111118' : '#ffffff';
+        var borderCol = isDark ? 'rgba(255,255,255,0.12)' : '#e5e7eb';
+        var titleCol = isDark ? '#f8fafc' : '#111827';
+        var textCol = isDark ? '#cbd5e1' : '#374151';
+        var mutedCol = isDark ? '#94a3b8' : '#6b7280';
+        var subtleBg = isDark ? 'rgba(255,255,255,0.04)' : '#f8fafc';
+        var accentCol = isDark ? '#c084fc' : '#6b21a8';
+
+        var card = document.createElement('div');
+        card.style.cssText =
+          'width:100%;max-width:540px;max-height:90vh;overflow-y:auto;border-radius:18px;padding:28px 26px 24px;' +
+          'background:' + surfaceBg + ';border:1px solid ' + borderCol + ';' +
+          'box-shadow:0 24px 60px rgba(0,0,0,0.35);position:relative;color:' + textCol + ';';
+
+        card.innerHTML =
+          '<button type="button" id="recesso-popup-close-x" aria-label="Fechar aviso" ' +
+          'style="position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:8px;border:1px solid ' + borderCol + ';' +
+          'background:transparent;color:' + mutedCol + ';cursor:pointer;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;">&times;</button>' +
+
+          '<div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:' + accentCol + ';margin-bottom:8px;">' +
+            'Comunicado de Recesso Natalino · 19/12/2026 a 10/01/2027' +
+          '</div>' +
+
+          '<h2 id="recesso-popup-title" style="margin:0 0 10px;font-family:\'Newsreader\',Georgia,serif;font-size:26px;font-weight:500;line-height:1.25;color:' + titleCol + ';">' +
+            'Boas Festas e um Santo e Feliz Natal' +
+          '</h2>' +
+
+          '<p style="margin:0 0 16px;font-size:14.5px;line-height:1.65;color:' + textCol + ';">' +
+            'O consultório do <strong>Dr. Humberto Calicchio</strong> (CRM-SP 100468 · RQE 31774) está em recesso de final de ano, retornando às atividades usuais na segunda-feira, <strong>11 de janeiro de 2027</strong>.' +
+          '</p>' +
+
+          '<div style="background:' + subtleBg + ';border:1px solid ' + borderCol + ';border-radius:12px;padding:14px 16px;margin-bottom:14px;font-size:13.5px;line-height:1.6;">' +
+            '<div style="margin-bottom:8px;"><strong>Casos novos (1ª consulta):</strong> devido à alta demanda de final de ano, os agendamentos para novos pacientes serão retomados a partir de <strong>11 de janeiro de 2027</strong>.</div>' +
+            '<div style="margin-bottom:8px;"><strong>Pacientes em acompanhamento:</strong> questões pontuais de urgência serão respondidas neste período, podendo haver uma <strong>lacuna de 2 a 3 dias</strong> para retorno.</div>' +
+            '<div><strong>Urgências e emergências psiquiátricas (24h — RMC):</strong> procure imediatamente o <strong>SAMU (192)</strong>, <strong>CVV (188)</strong>, unidades <strong>CAPS III 24h</strong> (Rede Cândido Ferreira / Campinas), <strong>Pronto-Socorro HC UNICAMP</strong>, <strong>Hospital Mário Gatti</strong>, <strong>UPAs 24h</strong>, ou na rede privada/convênios o <strong>Hospital PUC-Campinas</strong> e <strong>Hospital Samaritano Campinas</strong>.</div>' +
+          '</div>' +
+
+          '<p style="margin:0 0 18px;font-size:13.5px;line-height:1.6;color:' + mutedCol + ';">' +
+            'Desejamos a você e à sua família um período de paz, saúde, recolhimento e um <strong>Santo e Feliz Natal</strong>, com um abençoado 2027.' +
+          '</p>' +
+
+          '<div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">' +
+            '<button type="button" id="recesso-popup-ok" ' +
+            'style="background:linear-gradient(135deg,#6b21a8 0%,#7e22ce 100%);color:#ffffff;border:none;border-radius:10px;padding:10px 20px;font-size:13.5px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(107,33,168,0.3);">' +
+              'Compreendido — Prosseguir para o site' +
+            '</button>' +
+          '</div>';
+
+        overlay.appendChild(card);
+        document.body.appendChild(overlay);
+        requestAnimationFrame(function() { overlay.style.opacity = '1'; });
+
+        function closePopup() {
+          overlay.style.opacity = '0';
+          if (!isPreview) {
+            try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch(e) {}
+          }
+          setTimeout(function() {
+            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          }, 220);
+          document.removeEventListener('keydown', onKeyDown);
+        }
+
+        function onKeyDown(ev) {
+          if (ev.key === 'Escape') closePopup();
+        }
+
+        document.addEventListener('keydown', onKeyDown);
+        overlay.addEventListener('click', function(ev) {
+          if (ev.target === overlay) closePopup();
+        });
+        var closeX = document.getElementById('recesso-popup-close-x');
+        var okBtn = document.getElementById('recesso-popup-ok');
+        if (closeX) closeX.addEventListener('click', closePopup);
+        if (okBtn) okBtn.addEventListener('click', closePopup);
+      } catch(e) {}
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function() { setTimeout(initRecessoNatalinoPopup, 650); });
+    } else {
+      setTimeout(initRecessoNatalinoPopup, 650);
+    }
+  })();
+  </script>
 </body>
 </html>
