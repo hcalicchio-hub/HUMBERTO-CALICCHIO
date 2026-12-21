@@ -3,7 +3,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://www.psiquiatraemcampinas.com/</loc>
-    <lastmod>2026-12-08</lastmod>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
@@ -38,14 +38,14 @@
     </image:image>
   </url>
   <url>
-    <loc>https://www.psiquiatraemcampinas.com/conversor-cid.html</loc>
-    <lastmod>2026-12-08</lastmod>
+    <loc>https://www.psiquiatraemcampinas.com/conversor-cid</loc>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://www.psiquiatraemcampinas.com/checklist-consulta.html</loc>
-    <lastmod>2026-12-08</lastmod>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
