@@ -76,8 +76,68 @@
           return false;
         }
 
+        function firstIndex(text, terms) {
+          var best = -1;
+          for (var i = 0; i < terms.length; i++) {
+            var idx = text.indexOf(terms[i]);
+            if (idx !== -1 && (best === -1 || idx < best)) best = idx;
+          }
+          return best;
+        }
+
+        function getSaoPauloDateISO() {
+          try {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+          } catch (e) {
+            return new Date().toISOString().slice(0, 10);
+          }
+        }
+
+        function isDuringRecess() {
+          var d = getSaoPauloDateISO();
+          return d >= '2026-12-19' && d <= '2027-01-10';
+        }
+
         function buildAutonomousReply(rawMsg, disclaimerAlreadyShown) {
           var q = normalizeQuery(rawMsg);
+          var inRecess = isDuringRecess();
+          var spDate = getSaoPauloDateISO();
+
+          // Ponto 6: durante o recesso, nunca mandar "falar com a recepção no WhatsApp"
+          var waAction = inRecess
+            ? "deixe sua mensagem no WhatsApp **(19) 98250-5777**, para ser respondida por ordem de chegada no retorno da recepção"
+            : "entre em contato com a recepção pelo WhatsApp **(19) 98250-5777**";
+
+          var waActionCap = inRecess
+            ? "Deixe sua mensagem no WhatsApp **(19) 98250-5777**, para ser respondida por ordem de chegada no retorno da recepção"
+            : "Entre em contato com a recepção pelo WhatsApp **(19) 98250-5777**";
+
+          // =========================================================================
+          // PONTO 1 — CRISE (PRIORIDADE ABSOLUTA)
+          // Somente o texto de crise: sem saudação, sem recesso, sem menu, sem cards.
+          // =========================================================================
+          var crisisText =
+            "Este consultório é ambulatorial e não atende urgências. Se você está pensando em se machucar ou em tirar a própria vida, procure ajuda agora: CVV 188, ligação gratuita, 24 horas, sigilosa. SAMU 192, se houver risco imediato. Pronto-socorro psiquiátrico mais próximo — em Campinas: Pronto Socorro do Hospital de Clínicas da UNICAMP, CAPS III 24h (Rede Cândido Ferreira), Hospital Municipal Dr. Mário Gatti, ou a UPA mais próxima. Não fique sozinho(a) neste momento: avise alguém de confiança e vá acompanhado(a) ao pronto-socorro. Este chat não é canal de urgência e não substitui atendimento de emergência.";
+
+          if (hasAny(q, [
+            'me machucar', 'se machucar', 'machucar a mim', 'pensando em me machucar',
+            'me cortar', 'me ferir', 'automutil', 'autoagress',
+            'suicid', 'me matar', 'se matar', 'tirar a propria vida', 'tirar minha vida', 'tirar a vida',
+            'nao quero mais viver', 'nao querer mais viver', 'nao quero viver', 'cansado de viver', 'cansada de viver',
+            'quero morrer', 'queria morrer', 'vontade de morrer', 'desejo de morrer', 'preferia morrer',
+            'acabar com tudo', 'dar fim a tudo', 'sumir de vez', 'vontade de sumir', 'quero sumir', 'queria sumir',
+            'nao aguento mais viver', 'machucar alguem', 'ferir alguem', 'matar alguem', 'fazer mal a alguem', 'fazer mal a mim'
+          ]) || /\bsumir\b/.test(q)) {
+            return {
+              reply: crisisText,
+              content: crisisText,
+              role: 'assistant',
+              options: [],
+              isCrisis: true,
+              suppressCards: true,
+              source: 'milena-autonomous-2026-engine'
+            };
+          }
 
           var rmcEmergencyBlock =
             "🏥 **Pronto-Atendimentos Psiquiátricos na Região Metropolitana de Campinas (RMC):**\n" +
@@ -96,101 +156,183 @@
           var recessBlock =
             "📅 **Recesso de Final de Ano e Novos Agendamentos:**\n\n" +
             "• **Recesso:** O consultório está em recesso de final de ano e os atendimentos serão retomados em **11/01/2027 (segunda-feira)**.\n" +
-            "• **Casos Novos (1ª Consulta):** Não estamos agendando casos novos durante o recesso. Pedimos a gentileza de **retornar o contato a partir de 11/01/2027** — todo agendamento é finalizado com a secretária Milena.\n" +
+            "• **Casos Novos (1ª Consulta):** Não estamos agendando casos novos durante o recesso. Caso deseje, " + waAction + ".\n" +
             "• **Pacientes em acompanhamento:** Durante o recesso serão respondidas apenas questões pontuais de urgência, podendo haver uma **lacuna de 2 a 3 dias** para resposta.\n\n" +
             "⚠️ **Em caso de urgência ou emergência psiquiátrica aguda:**\n\n" + rmcEmergencyBlock;
 
-          var dynamicOptions = ["Recesso de Final de Ano", "Pronto-Atendimentos RMC", "Valores e Reembolso"];
-          var reply = "";
+          // =========================================================================
+          // PONTO 2 — PERGUNTA CLÍNICA (breve, sóbria, sem diagnosticar, NUNCA menu)
+          // =========================================================================
+          var clinicalDefinitions = [
+            {
+              terms: ['distimia', 'depressivo persistente', 'transtorno depressivo persistente'],
+              answer: "A **distimia** (atualmente denominada *Transtorno Depressivo Persistente*) é uma forma crônica de depressão caracterizada por humor deprimido ou irritável presente na maior parte dos dias, por pelo menos dois anos em adultos. Embora os sintomas costumem ser menos intensos do que em um episódio depressivo maior, eles tendem a ser duradouros e podem incluir cansaço persistente, baixa autoestima, dificuldade de concentração, alterações no sono ou apetite e sensação contínua de desânimo."
+            },
+            {
+              terms: ['depressao', 'episodio depressivo', 'transtorno depressivo'],
+              answer: "A **depressão** (*Transtorno Depressivo Maior*) é uma condição médica que vai além de tristeza passageira, envolvendo rebaixamento persistente do humor ou perda de interesse e prazer nas atividades habituais por duas semanas ou mais. Pode acompanhar alterações do sono e apetite, fadiga, lentificação ou agitação, dificuldade de concentração e sentimentos de culpa ou desesperança."
+            },
+            {
+              terms: ['transtorno de ansiedade', 'ansiedade generalizada', 'ansiedade', 'tag'],
+              answer: "Os **transtornos de ansiedade** envolvem preocupação excessiva, estado persistente de alerta e sintomas físicos (como tensão muscular, taquicardia, falta de ar ou inquietação) que passam a interferir na rotina e no bem-estar. Existem diferentes apresentações clínicas — como ansiedade generalizada, pânico e fobias — que se distinguem pela frequência, gatilhos e impacto funcional."
+            },
+            {
+              terms: ['panico', 'sindrome do panico', 'crise de panico', 'ataque de panico'],
+              answer: "O **transtorno de pânico** caracteriza-se por crises súbitas e recorrentes de medo ou desconforto intenso que atingem o pico em poucos minutos, acompanhadas de sintomas físicos marcantes como palpitações, falta de ar, sudorese, tontura e sensação de perda de controle — frequentemente seguidas por preocupação persistente com novos episódios."
+            },
+            {
+              terms: ['transtorno bipolar', 'bipolaridade', 'bipolar', 'hipomania', 'ciclotimia'],
+              answer: "O **transtorno bipolar** é uma condição do humor marcada por oscilações recorrentes entre fases depressivas e fases de elevação do humor e energia (mania ou hipomania), que vão além das variações emocionais comuns do dia a dia e exigem diagnóstico diferencial cuidadoso ao longo da história clínica."
+            },
+            {
+              terms: ['transtorno obsessivo', 'obsessivo-compulsivo', 'obsessivo compulsivo', 'toc'],
+              answer: "O **TOC (Transtorno Obsessivo-Compulsivo)** caracteriza-se pela presença de obsessões (pensamentos, imagens ou impulsos intrusivos e recorrentes que geram angústia) e/ou compulsões (comportamentos repetitivos ou rituais mentais realizados na tentativa de aliviar esse desconforto)."
+            },
+            {
+              terms: ['tdah', 'deficit de atencao', 'hiperatividade'],
+              answer: "O **TDAH (Transtorno de Déficit de Atenção e Hiperatividade)** é uma condição do neurodesenvolvimento iniciada na infância que pode persistir na vida adulta, manifestando-se por prejuízos consistentes na atenção sustentada, organização, funções executivas e/ou impulsividade — sendo essencial diferenciá-lo de quadros de ansiedade, depressão, sobrecarga e distúrbios do sono."
+            },
+            {
+              terms: ['tea', 'autismo', 'transtorno do espectro autista', 'asperger'],
+              answer: "O **TEA (Transtorno do Espectro Autista)** é uma condição do neurodesenvolvimento caracterizada por particularidades persistentes na comunicação e interação social, associadas a padrões específicos de interesses, rotina e processamento sensorial. Em adultos, a investigação envolve anamnese longitudinal detalhada do desenvolvimento."
+            },
+            {
+              terms: ['burnout', 'esgotamento profissional', 'sindrome de burnout'],
+              answer: "A **síndrome de burnout** refere-se a um estado de esgotamento físico, emocional e cognitivo relacionado ao estresse ocupacional crônico mal manejado, frequentemente acompanhado de distanciamento emocional do trabalho e queda na sensação de eficácia — exigindo avaliação médica para diferenciá-la de episódios depressivos ou ansiosos."
+            },
+            {
+              terms: ['insonia', 'disturbio do sono', 'transtorno do sono'],
+              answer: "A **insônia** caracteriza-se pela dificuldade persistente para iniciar ou manter o sono, ou pelo despertar precoce com sono não reparador, causando repercussão no funcionamento diurno. Pode ocorrer como quadro primário ou associada a outras condições médicas e psiquiátricas."
+            },
+            {
+              terms: ['esquizofrenia', 'psicose', 'surto psicotico', 'transtorno psicotico'],
+              answer: "Os **transtornos psicóticos** (incluindo a esquizofrenia) envolvem alterações na percepção e interpretação da realidade — como delírios, alucinações ou desorganização do pensamento e do comportamento — que necessitam de avaliação psiquiátrica criteriosa e acompanhamento contínuo."
+            },
+            {
+              terms: ['borderline', 'transtorno de personalidade'],
+              answer: "Os **transtornos de personalidade** (como o transtorno de personalidade borderline) envolvem padrões duradouros de experiência emocional, impulsividade e funcionamento nos relacionamentos que causam sofrimento significativo e requerem diagnóstico clínico longitudinal, sem rótulos apressados."
+            },
+            {
+              terms: ['tept', 'estresse pos-traumatico', 'estresse pos traumatico'],
+              answer: "O **TEPT (Transtorno de Estresse Pós-Traumático)** pode se desenvolver após a exposição a um evento traumático grave, manifestando-se por memórias intrusivas, evitação persistente, hipervigilância e alterações negativas no humor e na percepção de segurança."
+            },
+            {
+              terms: ['fobia social', 'ansiedade social'],
+              answer: "O **transtorno de ansiedade social (fobia social)** caracteriza-se por medo intenso e persistente de situações sociais ou de desempenho nas quais a pessoa teme ser avaliada negativamente, levando frequentemente à evitação e prejuízo na vida pessoal ou profissional."
+            },
+            {
+              terms: ['psicanalise', 'psicoterapia de orientacao analitica', 'terapia analitica'],
+              answer: "A **psicanálise** e a **psicoterapia de orientação analítica** são abordagens clínicas voltadas à escuta singular da história de vida, dos conflitos inconscientes e dos modos repetitivos de sofrimento, podendo ser integradas à avaliação psiquiátrica quando clinicamente indicado."
+            }
+          ];
 
-          // 1. Crise aguda / Emergência / Pronto-Atendimento / Hospitais RMC
-          if (hasAny(q, [
-            'suicid', 'me matar', 'quero morrer', 'tirar a vida', 'nao aguento mais',
-            'emergencia', 'pronto atendimento', 'pronto-atendimento',
-            'pronto socorro', 'pronto-socorro', 'crise', 'socorro', 'surto', 'desespero',
-            'caps', 'samu', 'cvv', 'upa', 'mario gatti', 'hc unicamp', 'samaritano', 'ciapsi',
-            'indaia', 'vivencia', 'maya', 'hospital psiquiatrico', 'internacao', 'encaixe'
-          ])) {
-            reply = "⚠️ **Atendimento de Urgência e Emergência Psiquiátrica (24h):**\n\n" +
-              "O consultório do Dr. Humberto Calicchio atende exclusivamente com hora marcada e está atualmente em recesso de final de ano (retorno em **11/01/2027**). Em caso de crise aguda ou urgência imediata, procure agora um pronto-atendimento 24h:\n\n" +
-              rmcEmergencyBlock;
-            dynamicOptions = ["Recesso de Final de Ano", "Canal Direto (E-mail)", "Localização do Consultório"];
+          var isClinicalAsk = hasAny(q, [
+            'o que e ', 'o que e?', 'o que significa', 'como funciona o ', 'como funciona a ',
+            'me explique o que e', 'explica o que e', 'definicao de', 'diferenca entre',
+            'quais os sintomas', 'sintomas de', 'sintomas da', 'sintomas do', 'o que caracteriza'
+          ]);
+
+          var matchedClinical = null;
+          var matchedClinicalPos = -1;
+          for (var ci = 0; ci < clinicalDefinitions.length; ci++) {
+            var cPos = firstIndex(q, clinicalDefinitions[ci].terms);
+            if (cPos !== -1 && (matchedClinicalPos === -1 || cPos < matchedClinicalPos)) {
+              matchedClinical = clinicalDefinitions[ci];
+              matchedClinicalPos = cPos;
+            }
           }
-          // 2. Pacientes já em acompanhamento / Retorno
-          else if (hasAny(q, [
-            'ja sou paciente', 'sou paciente', 'paciente antigo', 'em acompanhamento',
-            'meu retorno', 'consulta de retorno', 'marcar retorno', 'agendar retorno'
-          ])) {
-            reply = "🩺 **Orientação para Pacientes em Acompanhamento:**\n\n" +
-              "• **Recesso:** O consultório está em recesso de final de ano, com retomada dos atendimentos em **11/01/2027 (segunda-feira)**.\n" +
-              "• **Durante o recesso:** Questões pontuais de urgência de pacientes em acompanhamento serão respondidas, podendo haver uma **lacuna de 2 a 3 dias** para retorno.\n" +
-              "• **Assuntos confidenciais diretamente ao médico:** Envie e-mail para **calicchio@hotmail.com** (acesso exclusivo do Dr. Humberto).\n\n" +
-              "⚠️ Em caso de urgência imediata ou crise aguda, procure um pronto-atendimento 24h em Campinas/RMC (CVV **188**, SAMU **192**, CAPS III 24h, HC UNICAMP, Mário Gatti, PUC-Campinas, Samaritano ou CIAPsi).";
-            dynamicOptions = ["Pronto-Atendimentos RMC", "Recesso de Final de Ano", "Canal Direto (E-mail)"];
-          }
-          // 3. Urgência genérica (sem ser paciente em acompanhamento)
-          else if (hasAny(q, ['urgencia', 'urgente'])) {
-            reply = "⚠️ **Atendimento de Urgência e Emergência Psiquiátrica (24h):**\n\n" +
-              "O consultório do Dr. Humberto Calicchio atende exclusivamente com hora marcada e está atualmente em recesso de final de ano (retorno em **11/01/2027**). Em caso de crise aguda ou urgência imediata, procure agora um pronto-atendimento 24h:\n\n" +
-              rmcEmergencyBlock;
-            dynamicOptions = ["Recesso de Final de Ano", "Canal Direto (E-mail)", "Localização do Consultório"];
-          }
-          // 4. Quarta-feira (específico)
-          else if (hasAny(q, ['quarta-feira', 'quarta feira', 'as quartas', 'na quarta'])) {
-            reply = "📅 **Atendimento às Quartas-feiras:**\n\n" +
-              "O Dr. Humberto **não realiza atendimentos às quartas-feiras**.\n\n" +
-              "Os atendimentos presenciais regulares acontecem às **Segundas, Terças e Quintas-feiras**, das 08h às 19h (sextas-feiras com datas em aberto até novas orientações em janeiro de 2027).\n\n" +
-              "• **Recesso:** O consultório está em recesso de final de ano, com retorno em **11/01/2027 (segunda-feira)**.";
-            dynamicOptions = ["Recesso de Final de Ano", "Valores e Reembolso", "Localização do Consultório"];
-          }
-          // 5. Telemedicina / Online
-          else if (hasAny(q, [
-            'online', 'telemedicina', 'teleconsulta', 'video', 'distancia', 'outra cidade', 'exterior', 'remoto'
-          ])) {
-            reply = "🌐 **Atendimento Presencial e Telemedicina:**\n\n" +
-              "• **Primeira Consulta:** Realizada **exclusivamente de forma presencial** no consultório em Campinas (90 minutos), assegurando avaliação médica e psicanalítica aprofundada.\n" +
-              "• **Continuidade por Telemedicina:** Reservada para retornos e acompanhamento, combinada diretamente com o Dr. Humberto após a avaliação presencial inicial.\n" +
-              "• **Receita Digital:** Prescrições com certificado digital ICP-Brasil válidas em todo o país.\n\n" +
-              "*(Lembrando: devido à alta demanda de final de ano, novos agendamentos serão retomados após **11/01/2027**.)*";
-            dynamicOptions = ["Recesso 2026/2027", "Valores e Pagamento", "Localização do Consultório"];
-          }
-          // 6. Crianças / Adolescentes / Idade
-          else if (hasAny(q, [
-            'crianca', 'adolescente', 'menor de idade', 'infantil', 'idade minima',
-            'faixa etaria', 'meu filho', 'minha filha', 'pediatr', 'infanto'
-          ])) {
-            reply = "👥 **Público Atendido (Exclusivamente Adultos):**\n\n" +
-              "O Dr. Humberto Calicchio atende **exclusivamente pacientes adultos (maiores de 18 anos)**.\n\n" +
-              "O consultório não realiza atendimentos a crianças ou adolescentes. Para público infantojuvenil, recomendamos buscar profissionais titulados em Psiquiatria da Infância e da Adolescência ou Neuropediatria.";
-            dynamicOptions = ["Recesso 2026/2027", "Valores e Reembolso", "Localização do Consultório"];
-          }
-          // 7. Tabela CID-11 / Conversor para médicos
-          else if (hasAny(q, ['cid-11', 'cid 11', 'cid11', 'cid-10', 'cid 10', 'conversor cid', 'tabela cid'])) {
-            reply = "🩺 **Tabela CID-11 e Conversor CID-10 ↔ CID-11 (para Médicos):**\n\n" +
-              "O site disponibiliza gratuitamente uma ferramenta prática de consulta e conversão CID-10 / CID-11 voltada a colegas médicos e profissionais de saúde:\n" +
-              "🔗 **https://www.psiquiatraemcampinas.com/conversor-cid.html**\n\n" +
-              "Você também pode acessá-la pelo botão **Tabela CID-11 MÉDICOS** no topo da página.";
-            dynamicOptions = ["Recesso 2026/2027", "Formação do Dr. Humberto", "Localização do Consultório"];
-          }
-          // 8. Valores, Preço, Pagamento, Duração
-          else if (hasAny(q, [
+
+          // Checar se há partes administrativas específicas na pergunta (Pontos 3 e 4)
+          var adminParts = [];
+
+          var posValores = firstIndex(q, [
             'preco', 'valor', 'valores', 'quanto custa', 'honorario', 'honorarios',
             'pagamento', 'cartao', 'pix', 'dinheiro', '90 min', 'duracao', 'tempo de consulta'
-          ]) || q === '2') {
-            reply = "💳 **Informações sobre Valores, Duração e Pagamento:**\n\n" +
-              "• **Primeira Consulta Presencial (90 minutos — adultos +18):** Atendimento exclusivamente particular, com tempo amplo para avaliação psiquiátrica e psicanalítica aprofundada.\n" +
-              "• **Para consultar valores atualizados:** Por gentileza, entre em contato diretamente pelo WhatsApp oficial do consultório: **(19) 98250-5777**.\n" +
-              "• **Formas de Pagamento:** Pix, Cartão de Débito, Cartão de Crédito ou Dinheiro.\n" +
-              "• **Reembolso e IRPF:** Emitimos Nota Fiscal e Recibo Médico oficial com **CRM-SP 100468 / RQE 31774** para reembolso no seu plano de saúde (livre escolha) e dedução no Imposto de Renda.\n\n" +
-              "*(Lembrando: o consultório está em recesso de final de ano e os atendimentos serão retomados em **11/01/2027**.)*";
-            dynamicOptions = ["Recesso de Final de Ano", "Como pedir Reembolso", "Localização do Consultório"];
+          ]);
+          if (posValores !== -1 || q === '2') {
+            var valoresText =
+              "💳 **Valores, Duração e Pagamento:**\n" +
+              "• **Primeira Consulta:** Presencial em Campinas, com duração de **90 minutos** (adultos +18, atendimento exclusivamente particular).\n" +
+              "• **Consulta de valores:** Os valores atualizados não são exibidos no site — " + waAction + ".\n" +
+              "• **Pagamento e Reembolso:** Pix, cartão de débito, cartão de crédito ou dinheiro, com emissão de Nota Fiscal e Recibo Médico oficial (**CRM-SP 100468 / RQE 31774**) para reembolso no convênio (livre escolha) e IRPF.";
+            adminParts.push({ id: 'valores', pos: posValores !== -1 ? posValores : 0, text: valoresText });
           }
-          // 8b. Receita Saúde / Segunda via de recibo / IRPF
-          else if (hasAny(q, [
+
+          var posSabado = firstIndex(q, ['sabado', 'sabados', 'final de semana', 'fim de semana', 'domingo']);
+          var posQuarta = firstIndex(q, ['quarta-feira', 'quarta feira', 'as quartas', 'na quarta']);
+          var posHorarios = firstIndex(q, [
+            'horario', 'horarios', 'dias de atendimento', 'que dias', 'quais dias',
+            'quando atende', 'atendem no', 'atende no', 'atende aos', 'atendem aos',
+            'sexta-feira', 'sexta feira', 'dias e horarios'
+          ]);
+          if (posSabado !== -1 || posQuarta !== -1 || posHorarios !== -1) {
+            var hPosCandidates = [posSabado, posQuarta, posHorarios].filter(function(p) { return p !== -1; });
+            var hPos = Math.min.apply(null, hPosCandidates);
+            var horariosText = "";
+            if (posSabado !== -1) {
+              horariosText =
+                "📅 **Atendimento aos Sábados e Horários:**\n" +
+                "Não há atendimento aos sábados; os horários são **segundas, terças e quintas, das 8h às 19h**, e **uma sexta-feira ao mês** (também não há atendimento às quartas-feiras).";
+            } else if (posQuarta !== -1) {
+              horariosText =
+                "📅 **Atendimento às Quartas-feiras e Horários:**\n" +
+                "Não há atendimento às quartas-feiras (nem aos sábados); os horários são **segundas, terças e quintas, das 8h às 19h**, e **uma sexta-feira ao mês**.";
+            } else {
+              horariosText =
+                "📅 **Dias e Horários de Atendimento:**\n" +
+                "Os horários são **segundas, terças e quintas, das 8h às 19h**, e **uma sexta-feira ao mês** (não há atendimento às quartas-feiras nem aos sábados).";
+            }
+            if (inRecess) {
+              horariosText += "\n*(Lembrando: o consultório está em recesso de final de ano, com retorno dos atendimentos em **11/01/2027**.)*";
+            }
+            adminParts.push({ id: 'horarios', pos: hPos, text: horariosText });
+          }
+
+          var posEndereco = firstIndex(q, [
+            'endereco', 'onde fica', 'como chegar', 'localizacao',
+            'estacionamento', 'mapa', 'bairro', 'guanabara', 'prime office', 'clovis', 'rua'
+          ]);
+          if (posEndereco !== -1 || q === '3') {
+            var enderecoText =
+              "🏢 **Endereço do Consultório:**\n" +
+              "📍 **Edifício Prime Office Plaza** — Rua Clóvis Bevilacqua, 243, Sala 06, Jardim Guanabara, Campinas/SP (CEP: 13073-021), próximo à Universidade Presbiteriana Mackenzie e à Avenida Brasil.\n" +
+              "• **Estrutura:** 4 vagas em frente ao edifício para pacientes (sem manobrista), estacionamento tranquilo na rua, portaria, elevadores amplos e acessibilidade completa.";
+            adminParts.push({ id: 'endereco', pos: posEndereco !== -1 ? posEndereco : 0, text: enderecoText });
+          }
+
+          var posAgendamento = firstIndex(q, [
+            'como faco para agendar', 'como agendar', 'agendar', 'agendamento',
+            'marcar consulta', 'marcar uma consulta', 'quero consulta', 'gostaria de consultar',
+            'marcar', 'agenda', 'vaga', 'vagas', 'disponibilidade', 'disponivel'
+          ]);
+          if (posAgendamento !== -1 || q === '1' || q === '5') {
+            var agendamentoText = inRecess
+              ? "📲 **Como Agendar:**\n" +
+                "O agendamento é feito pelo WhatsApp da recepção, **(19) 98250-5777** (primeira consulta presencial de 90 minutos, para adultos +18). " +
+                "Durante o recesso de final de ano (retorno em **11/01/2027**), a recepção está suspensa e não estamos agendando casos novos — deixe sua mensagem no WhatsApp **(19) 98250-5777**, para ser respondida por ordem de chegada no retorno da recepção."
+              : "📲 **Como Agendar:**\n" +
+                "O agendamento é feito pelo WhatsApp da recepção, **(19) 98250-5777** (primeira consulta presencial de 90 minutos, para adultos +18).";
+            adminParts.push({ id: 'agendamento', pos: posAgendamento !== -1 ? posAgendamento : 0, text: agendamentoText });
+          }
+
+          var posTele = firstIndex(q, [
+            'online', 'telemedicina', 'teleconsulta', 'video', 'distancia', 'outra cidade', 'exterior', 'remoto'
+          ]);
+          if (posTele !== -1) {
+            var teleText =
+              "🌐 **Atendimento Presencial e Telemedicina:**\n" +
+              "• **Primeira Consulta:** Realizada de forma **presencial** no consultório em Campinas (90 minutos, adultos +18).\n" +
+              "• **Telemedicina:** Somente para **retorno e acompanhamento, conforme avaliação médica** (com prescrições digitais ICP-Brasil válidas em todo o país).";
+            adminParts.push({ id: 'telemedicina', pos: posTele, text: teleText });
+          }
+
+          var posReceitaSaude = firstIndex(q, [
             'receita saude', 'receita federal', 'segunda via', '2a via', 'esqueci de baixar',
             'recibo novamente', 'enviar esse recibo', 'baixar recibo', 'imposto de renda', 'irpf', 'e-cac', 'ecac'
-          ])) {
-            reply = "🧾 **Recibos Médicos Digitais — Sistema Receita Saúde (IN RFB nº 2.240/2024):**\n\n" +
+          ]);
+          if (posReceitaSaude !== -1) {
+            var rsText =
+              "🧾 **Recibos Médicos Digitais — Sistema Receita Saúde (IN RFB nº 2.240/2024):**\n\n" +
               "Fique tranquilo(a), o seu recibo já está devidamente emitido e registrado no sistema oficial do governo.\n\n" +
               "Desde janeiro de 2025, pela **Instrução Normativa RFB nº 2.240/2024**, a Receita Federal padronizou a emissão de recibos médicos de forma 100% digital através do **Receita Saúde**, alimentando automaticamente a sua **Declaração Pré-Preenchida do Imposto de Renda** (não sendo mais obrigatório guardar ou imprimir o PDF).\n\n" +
               "📱 **Pelo celular (mais prático):**\n" +
@@ -201,164 +343,237 @@
               "💻 **Pelo computador (Portal e-CAC):**\n" +
               "• Acesse **https://cav.receita.fazenda.gov.br** com sua conta **Gov.br** (Prata ou Ouro) e confira na área **\"Meu Imposto de Renda\"**.\n\n" +
               "📄 **Manual oficial da Receita Federal:** https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/manuais/orientacao-tributaria/receita-saude-2.1.pdf\n\n" +
-              "Caso precise do PDF especificamente para reembolso no convênio (ou não localize algum recibo no aplicativo), basta avisar no WhatsApp que a secretária Milena providencia assim que possível.";
-            dynamicOptions = ["Recesso de Final de Ano", "Como pedir Reembolso", "Localização do Consultório"];
+              "Caso precise do PDF especificamente para reembolso no convênio (ou não localize algum recibo no aplicativo), " + waAction + ".";
+            adminParts.push({ id: 'receita_saude', pos: posReceitaSaude, text: rsText });
           }
-          // 8c. Jaguariúna / Outras localidades (programação automática por data: até 03/01/2027, transição 04/01–28/02/2027, somente Campinas a partir de 01/03/2027)
-          else if (hasAny(q, ['jaguariuna', 'jaguaruna', 'outra localidade', 'outras localidades'])) {
-            var spDateJag = '';
-            try { spDateJag = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()); } catch (e) { spDateJag = new Date().toISOString().slice(0, 10); }
-            if (spDateJag < '2027-01-04') {
-              reply = "Peço desculpas, porém não tenho acesso à informação de outras localidades. Para tanto, peço que, por favor, contate o número-WhatsApp: **(19) 99859-8092**.\n\nEstou à disposição para quaisquer dúvidas.";
-            } else if (spDateJag < '2027-03-01') {
-              reply = "📍 **Atendimentos em Jaguariúna e Unimed Campinas (Transição 2027):**\n\n" +
+
+          var posJag = firstIndex(q, ['jaguariuna', 'jaguaruna', 'outra localidade', 'outras localidades']);
+          if (posJag !== -1) {
+            var jagText = "";
+            if (spDate < '2027-01-04') {
+              jagText = "Peço desculpas, porém não tenho acesso à informação de outras localidades. Para tanto, " +
+                (inRecess
+                  ? "deixe sua mensagem no WhatsApp **(19) 99859-8092**, para ser respondida no retorno da recepção."
+                  : "contate o WhatsApp **(19) 99859-8092**.");
+            } else if (spDate < '2027-03-01') {
+              jagText = "📍 **Atendimentos em Jaguariúna e Unimed Campinas (Transição 2027):**\n\n" +
                 "• **Jaguariúna (Janeiro e Fevereiro/2027):** Sim, o Dr. Humberto seguirá atendendo em **Jaguariúna até o final de fevereiro de 2027** (exclusivamente na modalidade particular). A partir de **março de 2027**, os atendimentos serão realizados **somente em Campinas**.\n" +
                 "• **Unimed Campinas:** A partir de **20 de dezembro de 2026**, o Dr. Humberto encerrou seu vínculo com a **Unimed Campinas**, não atendendo mais pelo convênio.\n" +
-                "• **Contato para Jaguariúna (Jan/Fev 2027):** Para maiores informações sobre atendimentos em Jaguariúna neste período, entre em contato pelo WhatsApp **(19) 99859-8092**. A partir de **março de 2027**, esse número será desativado e permanecerá apenas o **(19) 98250-5777** (atendimento exclusivamente em Campinas).\n\n" +
+                "• **Contato para Jaguariúna (Jan/Fev 2027):** Para maiores informações sobre atendimentos em Jaguariúna neste período, " +
+                (inRecess ? "deixe sua mensagem no WhatsApp **(19) 99859-8092**, para ser respondida por ordem de chegada no retorno da recepção." : "entre em contato pelo WhatsApp **(19) 99859-8092**.") +
+                " A partir de **março de 2027**, esse número será desativado e permanecerá apenas o **(19) 98250-5777** (atendimento exclusivamente em Campinas).\n\n" +
                 "O Dr. Humberto segue à disposição para continuar acompanhando você — ou, caso prefira buscar a rede credenciada do plano, providenciamos a sua documentação médica com tranquilidade.";
             } else {
-              reply = "📍 **Unidade de Jaguariúna Encerrada — Atendimento Exclusivo em Campinas:**\n\n" +
+              jagText = "📍 **Unidade de Jaguariúna Encerrada — Atendimento Exclusivo em Campinas:**\n\n" +
                 "Informamos que o Dr. Humberto Calicchio encerrou os atendimentos na unidade de **Jaguariúna** (e o antigo número (19) 99859-8092 foi desativado).\n\n" +
                 "• **Atendimento Atual (Somente em Campinas/SP):** Exclusivamente particular no Edifício Prime Office Plaza (Rua Clóvis Bevilacqua, 243, Sala 06 — Bairro Guanabara), pelo WhatsApp oficial único **(19) 98250-5777**.\n" +
                 "• **Unimed Campinas:** Desde **20 de dezembro de 2026**, o Dr. Humberto não possui vínculo com a Unimed Campinas (emitimos Nota Fiscal e Recibo Médico para reembolso em livre escolha e IRPF).";
             }
-            dynamicOptions = ["Valores e Pagamento", "Localização do Consultório", "Recesso de Final de Ano"];
+            adminParts.push({ id: 'jaguariuna', pos: posJag, text: jagText });
           }
-          // 9. Convênios / Unimed / Reembolso / Recibo / Nota Fiscal
-          else if (hasAny(q, [
+
+          var posConv = firstIndex(q, [
             'unimed', 'convenio', 'plano', 'reembolso', 'bradesco', 'sulamerica',
             'amil', 'notredame', 'porto seguro', 'care plus', 'omint', 'recibo', 'nota fiscal'
-          ])) {
-            var spDateUni = '';
-            try { spDateUni = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()); } catch (e) { spDateUni = new Date().toISOString().slice(0, 10); }
-            if (q.indexOf('unimed') !== -1 && spDateUni >= '2027-01-04' && spDateUni < '2027-03-01') {
-              reply = "🧾 **Unimed Campinas e Atendimento Particular:**\n\n" +
+          ]);
+          if (posConv !== -1 && posReceitaSaude === -1) {
+            var convText = "";
+            if (q.indexOf('unimed') !== -1 && spDate >= '2027-01-04' && spDate < '2027-03-01') {
+              convText = "🧾 **Unimed Campinas e Atendimento Particular:**\n\n" +
                 "Informamos que, a partir de **20 de dezembro de 2026**, o Dr. Humberto Calicchio encerrou seu vínculo com a **Unimed Campinas** — não havendo mais atendimento pelo convênio.\n\n" +
                 "• **Atendimento Particular (Campinas):** As consultas são exclusivamente particulares, com Nota Fiscal e Recibo Médico oficial (**CRM-SP 100468 / RQE 31774**) para pedido de reembolso (livre escolha) e IRPF.\n" +
-                "• **Pacientes de Jaguariúna (Jan/Fev 2027):** O Dr. Humberto seguirá atendendo em **Jaguariúna até o final de fevereiro de 2027** (somente particular). Para informações sobre Jaguariúna neste período, contate o WhatsApp **(19) 99859-8092** (desativado a partir de **março de 2027**, quando permanecerá apenas o **(19) 98250-5777** somente em Campinas).\n\n" +
-                "O Dr. Humberto segue à disposição para continuar acompanhando você — ou, se preferir buscar a rede credenciada do plano, providenciamos sua documentação médica com tranquilidade.";
-            } else if (q.indexOf('unimed') !== -1 && spDateUni >= '2027-03-01') {
-              reply = "🧾 **Unimed Campinas e Atendimento Particular:**\n\n" +
+                "• **Pacientes de Jaguariúna (Jan/Fev 2027):** O Dr. Humberto seguirá atendendo em **Jaguariúna até o final de fevereiro de 2027** (somente particular). Para informações sobre Jaguariúna neste período, " +
+                (inRecess ? "deixe sua mensagem no WhatsApp **(19) 99859-8092**, para ser respondida por ordem de chegada no retorno da recepção" : "contate o WhatsApp **(19) 99859-8092**") +
+                " (desativado a partir de **março de 2027**, quando permanecerá apenas o **(19) 98250-5777** somente em Campinas).";
+            } else if (q.indexOf('unimed') !== -1 && spDate >= '2027-03-01') {
+              convText = "🧾 **Unimed Campinas e Atendimento Particular:**\n\n" +
                 "Desde **20 de dezembro de 2026**, o Dr. Humberto Calicchio encerrou seu vínculo com a **Unimed Campinas** e realiza atendimentos exclusivamente na modalidade **particular** em **Campinas/SP** (WhatsApp oficial único: **(19) 98250-5777**).\n\n" +
                 "Emitimos Nota Fiscal Eletrônica e Recibo Médico oficial (**CRM-SP 100468 / RQE 31774**) para solicitação de reembolso (livre escolha) e dedução no Imposto de Renda (IRPF) via **Receita Saúde**.";
             } else {
-              reply = "🧾 **Convênios Médicos e Reembolso:**\n\n" +
-                "O consultório do Dr. Humberto Calicchio é **exclusivamente particular** (não atendemos diretamente por guias da Unimed ou outros convênios).\n\n" +
-                "Contudo, muitos planos oferecem **Livre Escolha com Reembolso**:\n" +
-                "1. Você realiza a consulta e recebe **Nota Fiscal e Recibo Médico oficial com CRM-SP 100468 e RQE 31774**.\n" +
-                "2. Anexa o recibo no aplicativo ou portal do seu convênio.\n" +
-                "3. O plano reembolsa o valor integral ou parcial conforme as regras do seu contrato.\n" +
-                "4. O documento também é 100% dedutível no Imposto de Renda (IRPF) via **Receita Saúde**.";
+              convText = "🧾 **Convênios Médicos e Reembolso:**\n\n" +
+                "O consultório do Dr. Humberto Calicchio é **exclusivamente particular** (não atendemos diretamente por guias da Unimed ou outros convênios). Emitimos **Nota Fiscal e Recibo Médico oficial (CRM-SP 100468 / RQE 31774)** para solicitação de reembolso no convênio (livre escolha) e dedução no Imposto de Renda (IRPF) via **Receita Saúde**.";
             }
-            dynamicOptions = ["Recesso de Final de Ano", "Valores e Pagamento", "Localização do Consultório"];
+            adminParts.push({ id: 'convenio', pos: posConv, text: convText });
           }
-          // 10. Endereço, Localização, Estacionamento
+
+          var posCrianca = firstIndex(q, [
+            'crianca', 'adolescente', 'menor de idade', 'infantil', 'idade minima',
+            'faixa etaria', 'meu filho', 'minha filha', 'pediatr', 'infanto'
+          ]);
+          if (posCrianca !== -1) {
+            adminParts.push({
+              id: 'crianca',
+              pos: posCrianca,
+              text: "👥 **Público Atendido (Exclusivamente Adultos):**\nO Dr. Humberto Calicchio atende **exclusivamente pacientes adultos (maiores de 18 anos)** e não realiza atendimentos a crianças ou adolescentes."
+            });
+          }
+
+          var posDoc = firstIndex(q, ['documento', 'exame', 'o que levar', 'preparacao', 'checklist']);
+          if (posDoc !== -1) {
+            adminParts.push({
+              id: 'documentos',
+              pos: posDoc,
+              text: "📋 **O que levar na Primeira Consulta (90 min, presencial):**\n1. Documento oficial com foto e CPF.\n2. Comprovante de endereço.\n3. Lista ou fotos das medicações atuais e anteriores.\n4. Exames laboratoriais, laudos ou relatórios anteriores, **caso já possua** (não são obrigatórios)."
+            });
+          }
+
+          var posReceitaMed = firstIndex(q, ['remedio', 'receita', 'medicamento', 'atestado', 'laudo', 'renovacao', 'pericia', 'relatorio']);
+          if (posReceitaMed !== -1 && posReceitaSaude === -1) {
+            adminParts.push({
+              id: 'receitas',
+              pos: posReceitaMed,
+              text: "💊 **Receitas, Medicamentos, Laudos e Atestados:**\nEm cumprimento às normas do CFM, a prescrição de medicamentos, renovações de receitas controladas, laudos e atestados exigem avaliação em consulta médica com o Dr. Humberto." +
+                (inRecess ? " Durante o recesso, questões pontuais de urgência de pacientes em acompanhamento podem ter lacuna de 2 a 3 dias para resposta." : "")
+            });
+          }
+
+          var posCid = firstIndex(q, ['cid-11', 'cid 11', 'cid11', 'cid-10', 'cid 10', 'conversor cid', 'tabela cid']);
+          if (posCid !== -1) {
+            adminParts.push({
+              id: 'cid',
+              pos: posCid,
+              text: "🩺 **Tabela CID-11 e Conversor CID-10 ↔ CID-11 (para Médicos):**\nAcesse gratuitamente em **https://www.psiquiatraemcampinas.com/conversor-cid** (também disponível no botão **Tabela CID-11 MÉDICOS** no topo da página)."
+            });
+          }
+
+          // =========================================================================
+          // ROTEAMENTO: Pergunta Clínica Pura vs Composta vs Demais Tópicos
+          // =========================================================================
+          if (matchedClinical && (isClinicalAsk || adminParts.length === 0)) {
+            var clinicalReply = matchedClinical.answer +
+              "\n\nO diagnóstico e a indicação terapêutica dependem sempre de avaliação médica presencial individualizada. " +
+              (inRecess
+                ? "Caso deseje agendar uma consulta no retorno das atividades, " + waAction + "."
+                : "Caso deseje agendar uma consulta, " + waAction + ".");
+            if (adminParts.length > 0) {
+              adminParts.push({ id: 'clinical', pos: matchedClinicalPos, text: clinicalReply });
+              adminParts.sort(function(a, b) { return a.pos - b.pos; });
+              clinicalReply = adminParts.map(function(p) { return p.text; }).join("\n\n");
+            }
+            return {
+              reply: clinicalReply,
+              content: clinicalReply,
+              role: 'assistant',
+              options: [],
+              source: 'milena-autonomous-2026-engine'
+            };
+          }
+
+          // Pergunta clínica genérica ("O que é <outra condição>?") — nunca responder com menu!
+          if (isClinicalAsk && adminParts.length === 0) {
+            var genericClinical =
+              "Em psiquiatria clínica, cada quadro emocional ou comportamental precisa ser compreendido dentro da história de vida, duração dos sintomas e diagnóstico diferencial médico, sem rótulos ou autodiagnóstico por mensagens.\n\n" +
+              "Para uma avaliação médica presencial individualizada (90 minutos, adultos +18), " + waAction + ".";
+            return {
+              reply: genericClinical,
+              content: genericClinical,
+              role: 'assistant',
+              options: [],
+              source: 'milena-autonomous-2026-engine'
+            };
+          }
+
+          // Se houve 1 ou mais partes administrativas (Pontos 3 e 4: responder TODAS na ordem perguntada!)
+          if (adminParts.length > 0) {
+            adminParts.sort(function(a, b) { return a.pos - b.pos; });
+            var composed = adminParts.map(function(p) { return p.text; }).join("\n\n");
+            return {
+              reply: composed,
+              content: composed,
+              role: 'assistant',
+              options: ["Recesso de Final de Ano", "Valores e Reembolso", "Localização do Consultório"],
+              source: 'milena-autonomous-2026-engine'
+            };
+          }
+
+          var dynamicOptions = ["Recesso de Final de Ano", "Pronto-Atendimentos RMC", "Valores e Reembolso"];
+          var reply = "";
+
+          // Pacientes já em acompanhamento / Retorno
+          if (hasAny(q, [
+            'ja sou paciente', 'sou paciente', 'paciente antigo', 'em acompanhamento',
+            'meu retorno', 'consulta de retorno', 'marcar retorno', 'agendar retorno'
+          ])) {
+            reply = "🩺 **Orientação para Pacientes em Acompanhamento:**\n\n" +
+              "• **Recesso:** O consultório está em recesso de final de ano, com retomada dos atendimentos em **11/01/2027 (segunda-feira)**.\n" +
+              "• **Durante o recesso:** Questões pontuais de urgência de pacientes em acompanhamento serão respondidas, podendo haver uma **lacuna de 2 a 3 dias** para retorno.\n" +
+              "• **WhatsApp:** " + waActionCap + ".\n" +
+              "• **Assuntos confidenciais diretamente ao médico:** Envie e-mail para **calicchio@hotmail.com** (acesso exclusivo do Dr. Humberto).\n\n" +
+              "⚠️ Em caso de urgência imediata ou crise aguda, procure um pronto-atendimento 24h em Campinas/RMC (CVV **188**, SAMU **192**, CAPS III 24h, HC UNICAMP, Mário Gatti ou UPA mais próxima).";
+            dynamicOptions = ["Pronto-Atendimentos RMC", "Recesso de Final de Ano", "Canal Direto (E-mail)"];
+          }
+          // Pronto-Atendimento / Urgência administrativa (sem ideação de crise)
           else if (hasAny(q, [
-            'endereco', 'local', 'onde fica', 'como chegar', 'localizacao',
-            'estacionamento', 'mapa', 'bairro', 'guanabara', 'prime office', 'clovis', 'rua'
-          ]) || q === '3') {
-            reply = "🏢 **Endereço e Estrutura do Consultório:**\n\n" +
-              "📍 **Edifício Prime Office Plaza**\n" +
-              "Rua Clóvis Bevilacqua, 243, Sala 06 — Jardim Guanabara, Campinas/SP (CEP: 13073-021).\n\n" +
-              "• **Referência:** Próximo à Universidade Presbiteriana Mackenzie e à Avenida Brasil.\n" +
-              "• **Estacionamento:** 4 vagas em frente ao edifício para pacientes (sem manobrista), além de estacionamento tranquilo na própria rua arborizada.\n" +
-              "• **Acessibilidade:** Prédio moderno com portaria, elevadores amplos e acessibilidade completa.";
-            dynamicOptions = ["Recesso 2026/2027", "Valores e Pagamento", "Pronto-Atendimentos RMC"];
+            'emergencia', 'urgencia', 'urgente', 'pronto atendimento', 'pronto-atendimento',
+            'pronto socorro', 'pronto-socorro', 'crise', 'socorro', 'surto', 'desespero',
+            'caps', 'samu', 'cvv', 'upa', 'mario gatti', 'hc unicamp', 'samaritano', 'ciapsi',
+            'indaia', 'vivencia', 'maya', 'hospital psiquiatrico', 'internacao', 'encaixe'
+          ])) {
+            reply = "⚠️ **Atendimento de Urgência e Emergência Psiquiátrica (24h):**\n\n" +
+              "O consultório do Dr. Humberto Calicchio é ambulatorial e atende exclusivamente com hora marcada" +
+              (inRecess ? " (atualmente em recesso de final de ano, com retorno em **11/01/2027**)" : "") +
+              ". Em caso de urgência ou emergência, procure um pronto-atendimento 24h:\n\n" +
+              rmcEmergencyBlock;
+            dynamicOptions = ["Recesso de Final de Ano", "Canal Direto (E-mail)", "Localização do Consultório"];
           }
-          // 11. Documentos / Exames / Preparação
-          else if (hasAny(q, ['documento', 'exame', 'o que levar', 'preparacao', 'checklist'])) {
-            reply = "📋 **O que levar na Primeira Consulta (90 min):**\n\n" +
-              "1. Documento oficial com foto e CPF.\n" +
-              "2. Comprovante de endereço (para abertura de prontuário e emissão da Nota Fiscal).\n" +
-              "3. Lista ou fotos das medicações atuais e anteriores.\n" +
-              "4. Exames laboratoriais, laudos ou relatórios anteriores, **caso já possua** (não são obrigatórios para a consulta).";
-            dynamicOptions = ["Recesso 2026/2027", "Valores e Reembolso", "Localização do Consultório"];
-          }
-          // 12. Receitas, Medicamentos, Laudos, Atestados
-          else if (hasAny(q, ['remedio', 'receita', 'medicamento', 'atestado', 'laudo', 'renovacao', 'pericia', 'relatorio'])) {
-            reply = "💊 **Receitas, Medicamentos, Laudos e Atestados:**\n\n" +
-              "Em estrito cumprimento às normas do Conselho Federal de Medicina (CFM), a prescrição de medicamentos, renovações de receitas controladas, emissão de laudos e atestados médicos exige avaliação em consulta médica com o Dr. Humberto.\n\n" +
-              "• **Para pacientes já em acompanhamento durante o recesso:** Questões pontuais de urgência serão respondidas com possível **lacuna de 2 a 3 dias**.";
-            dynamicOptions = ["Recesso de Final de Ano", "Canal Direto (E-mail)", "Pronto-Atendimentos RMC"];
-          }
-          // 13. Sigilo / E-mail / Contato direto / WhatsApp
+          // Sigilo / E-mail / Contato / WhatsApp
           else if (hasAny(q, ['sigilo', 'confidencial', 'intimo', 'direto com o medico', 'email', 'e-mail', 'contato', 'whatsapp', 'telefone'])) {
             reply = "🔒 **Canais de Contato e Sigilo Médico:**\n\n" +
               "• **Canal Direto e Exclusivamente Sigiloso (somente o Dr. Humberto lê):**\n  ✉️ **calicchio@hotmail.com**\n" +
-              "• **WhatsApp do Consultório (acessado pelo Dr. Humberto e pela secretária Milena):**\n  📱 **(19) 98250-5777**\n\n" +
+              "• **WhatsApp do Consultório (acessado pelo Dr. Humberto e pela secretária Milena):**\n  📱 **(19) 98250-5777** — " + waAction + ".\n\n" +
               "📅 *Lembrando: o consultório está em recesso de final de ano, com retorno em **11/01/2027 (segunda-feira)**. Durante o recesso, questões urgentes de pacientes em acompanhamento podem ter lacuna de 2 a 3 dias.*";
             dynamicOptions = ["Recesso de Final de Ano", "Pronto-Atendimentos RMC", "Localização do Consultório"];
           }
-          // 14. SUS / Gratuito
+          // SUS / Gratuito
           else if (hasAny(q, ['sus', 'gratuito', 'de graca', 'publico', 'sem dinheiro', 'sem condicoes'])) {
             reply = "🏥 **Atendimento na Rede Pública de Campinas e RMC (SUS):**\n\n" +
               "O Dr. Humberto atende exclusivamente em consultório particular. Para atendimento gratuito pelo SUS em Campinas e RMC:\n\n" +
               rmcEmergencyBlock;
             dynamicOptions = ["Recesso de Final de Ano", "Valores e Reembolso", "Localização do Consultório"];
           }
-          // 15. TEA / Autismo
-          else if (hasAny(q, ['tea', 'autismo', 'autista', 'asperger', 'espectro'])) {
-            reply = "🧩 **Avaliação de TEA (Transtorno do Espectro Autista) no Adulto:**\n\n" +
-              "Sim, o Dr. Humberto Calicchio realiza avaliação diagnóstica minuciosa, acolhedora e individualizada de TEA/Autismo em adultos, investigando histórico de neurodesenvolvimento, sensorialidade, comunicação social, camuflagem social (*camouflaging*) e possíveis comorbidades.\n\n" +
-              "• **Primeira Consulta:** 90 minutos presencial em Campinas (exclusivamente adultos +18).\n" +
-              "• **Agendamento de Casos Novos:** O consultório está em recesso de final de ano e novos agendamentos serão retomados a partir de **11/01/2027**.";
-            dynamicOptions = ["Recesso de Final de Ano", "Valores e Reembolso", "Localização do Consultório"];
-          }
-          // 16. TDAH
-          else if (hasAny(q, ['tdah', 'deficit de atencao', 'concentracao', 'ritalin', 'venvanse', 'hiperat'])) {
-            reply = "🧠 **Avaliação e Manejo do TDAH no Adulto:**\n\n" +
-              "Sim, o Dr. Humberto Calicchio realiza investigação clínica criteriosa e tratamento do TDAH em adultos na consulta inicial presencial de **90 minutos** (exclusivamente adultos +18), diferenciando-o de ansiedade, depressão, sobrecarga e distúrbios do sono.\n\n" +
-              "• **Agendamento de Casos Novos:** O consultório está em recesso de final de ano e novos agendamentos serão retomados a partir de **11/01/2027**.";
-            dynamicOptions = ["Recesso de Final de Ano", "Valores e Reembolso", "Localização do Consultório"];
-          }
-          // 17. Recesso, Férias, Novos Agendamentos, Vagas, Disponibilidade, Dias e Horários
+          // Recesso / Férias / Final de ano
           else if (hasAny(q, [
             'recesso', 'ferias', 'dezembro', 'janeiro', 'final de ano', 'fim de ano',
             'natal', 'ano novo', 'reveillon', 'quando volta', 'aberto', 'fechado',
             'caso novo', 'casos novos', 'novo paciente', 'novos pacientes', 'primeira consulta',
-            '1a consulta', '1ª consulta', 'agendar', 'agendando', 'agendamento',
-            'marcar', 'marcando', 'agenda', 'vaga', 'vagas', 'disponibilidade', 'disponivel',
-            'horario', 'horarios', 'dias de atendimento', 'que dias', 'quais dias', 'quando atende',
-            'quero consulta', 'gostaria de consultar', 'marcar uma consulta'
-          ]) || q === '1' || q === '5') {
+            '1a consulta', '1ª consulta'
+          ])) {
             reply = recessBlock +
               "\n\n📌 **Informações úteis sobre o atendimento regular (a partir de 11/01/2027):**\n" +
-              "• **Dias regulares:** Segundas, Terças e Quintas-feiras, das 08h às 19h *(não atende às quartas-feiras; sextas-feiras com datas em aberto até novas orientações em janeiro de 2027)*.\n" +
-              "• **Primeira Consulta:** Exclusivamente presencial em Campinas (90 minutos, adultos +18, com nota fiscal e recibo para reembolso no convênio e IRPF).";
+              "• **Horários:** Segundas, terças e quintas, das 8h às 19h, e uma sexta-feira ao mês (não há atendimento às quartas-feiras nem aos sábados).\n" +
+              "• **Primeira Consulta:** Presencial em Campinas (90 minutos, adultos +18). Telemedicina somente para retorno e acompanhamento, conforme avaliação médica.";
             dynamicOptions = ["Pronto-Atendimentos RMC", "Valores e Reembolso", "Localização do Consultório"];
           }
-          // 17. Formação, Especialidades e Condições Clínicas (Ansiedade, Depressão, Bipolar, TOC, Burnout, Insônia, Psicanálise, etc.)
+          // Formação / Credenciais
           else if (hasAny(q, [
             'especialista', 'especialidade', 'subespecialidade', 'area de atuacao', 'formacao',
-            'unicamp', 'crm', 'rqe', 'quem e', 'curriculo', 'clin-a', 'psicanalise', 'psicoterapia',
-            'terapia', 'ansiedade', 'panico', 'depressao', 'tristeza', 'bipolar', 'toc',
-            'insonia', 'sono', 'burnout', 'estresse', 'psicose', 'esquizofrenia', 'casal', 'trata'
+            'unicamp', 'crm', 'rqe', 'quem e', 'curriculo', 'clin-a', 'casal', 'trata'
           ]) || q === '4') {
             reply = "🎓 **Formação, Experiência e Áreas de Atuação — Dr. Humberto Calicchio:**\n\n" +
               "• **Credenciais:** Médico Psiquiatra formado pela **UNICAMP** (**CRM-SP 100468 / RQE 31774**), com subespecialidade médica oficial titulada em **Psicoterapia de Orientação Analítica** e formação psicanalítica na Clin-A.\n" +
               "• **Experiência:** Quase **26 anos de prática clínica**, integrando psicofarmacologia de precisão e escuta psicanalítica singular.\n" +
-              "• **Principais quadros acompanhados (adultos 18+):** Ansiedade, Pânico, Depressão, Transtorno Bipolar, TOC, Insônia, Burnout, Psicoses, Terapia de Casal e investigação diagnóstica de **TEA e TDAH no adulto**.\n" +
-              "• **Primeira Consulta:** 90 minutos presencial em Campinas (adultos +18).\n\n" +
-              "📅 *O consultório está em recesso de final de ano e os atendimentos serão retomados em **11/01/2027 (segunda-feira)**.*";
+              "• **Principais quadros acompanhados (adultos 18+):** Ansiedade, Pânico, Depressão, Distimia, Transtorno Bipolar, TOC, Insônia, Burnout, Psicoses, Terapia de Casal e investigação diagnóstica de **TEA e TDAH no adulto**.\n" +
+              "• **Primeira Consulta:** Presencial em Campinas (90 minutos, adultos +18). Telemedicina somente para retorno e acompanhamento, conforme avaliação médica.\n\n" +
+              "📅 *O consultório está em recesso de final de ano e os atendimentos serão retomados em **11/01/2027 (segunda-feira)** — " + waAction + ".*";
             dynamicOptions = ["Recesso de Final de Ano", "Valores e Reembolso", "Localização do Consultório"];
           }
-          // 18. Agradecimentos / Despedidas
+          // Agradecimentos / Despedidas
           else if (hasAny(q, ['obrigad', 'valeu', 'grato', 'grata', 'agradec', 'ate logo', 'tchau'])) {
             reply = "Por nada! Fico sempre à disposição caso precise de alguma outra informação sobre o consultório, o recesso de final de ano (retorno em 11/01/2027) ou a rede de pronto-atendimento em Campinas/RMC. Desejamos ótimas festas!";
             dynamicOptions = ["Recesso de Final de Ano", "Pronto-Atendimentos RMC", "Localização do Consultório"];
           }
-          // 19. Saudações ou perguntas genéricas
+          // Saudações ou perguntas genéricas
           else {
             var greetingHeader = disclaimerAlreadyShown
               ? "Olá! Como posso ajudar você hoje?\n\n"
               : "Olá! Sou a assistente virtual do consultório particular do **Dr. Humberto Calicchio** em Campinas/SP (CRM-SP 100468 / RQE 31774).\n\n";
             reply = greetingHeader +
-              "📅 **Aviso de Recesso:** O consultório está em recesso de final de ano e os atendimentos serão retomados em **11/01/2027 (segunda-feira)**. Não estamos agendando casos novos neste período — pedimos a gentileza de retornar o contato a partir de **11/01/2027**.\n\n" +
+              "📅 **Aviso de Recesso:** O consultório está em recesso de final de ano e os atendimentos serão retomados em **11/01/2027 (segunda-feira)**. Não estamos agendando casos novos neste período — " + waAction + ".\n\n" +
               "Posso responder de imediato sobre:\n" +
               "• **Recesso de Final de Ano** e orientações para pacientes em acompanhamento\n" +
               "• **Pronto-Atendimentos Psiquiátricos 24h** em Campinas e RMC\n" +
               "• **Valores**, nota fiscal e recibo para reembolso no convênio e IRPF\n" +
-              "• **Endereço** (Ed. Prime Office Plaza — Guanabara, Campinas) e **áreas de atendimento**\n\n" +
+              "• **Endereço** (Ed. Prime Office Plaza — Guanabara, Campinas), horários e **áreas de atendimento**\n\n" +
               "Sobre qual desses temas você gostaria de saber?";
             dynamicOptions = ["Recesso de Final de Ano", "Pronto-Atendimentos RMC", "Valores e Reembolso"];
           }
@@ -1056,7 +1271,7 @@
       ]
     }
     </script>
-    <script type="module" crossorigin src="/assets/index-stable.js?v=2026-12-21-procon"></script>
+    <script type="module" crossorigin src="/assets/index-stable.js?v=2026-12-21-milena6"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-ZzAGmC6s.css">
   <script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
   
