@@ -288,14 +288,26 @@
             adminParts.push({ id: 'horarios', pos: hPos, text: horariosText });
           }
 
+          var posExperiencia = firstIndex(q, [
+            'quantos anos', 'ha quantos anos', 'desde quando', 'desde que ano',
+            'mesmo endereco', 'experiencia', 'tempo de atuacao', 'tempo de consultorio', '2008'
+          ]);
+          if (posExperiencia !== -1) {
+            var expText =
+              "🎓 **Experiência e Tempo no Endereço — Dr. Humberto Calicchio:**\n" +
+              "• **Experiência em Psiquiatria:** O **Dr. Humberto Calicchio** possui **26 anos de experiência** em Psiquiatria (Graduação em Medicina e Residência Médica pela **FCM/UNICAMP**, **CRM-SP 100468 / RQE 31774**, subespecialidade titulada em **Psicoterapia de Orientação Analítica** e formação psicanalítica na **Clin-A**).\n" +
+              "• **Tempo no endereço atual:** **Consultório neste endereço desde 2008** — **Edifício Prime Office Plaza** (Rua Clóvis Bevilacqua, 243, Sala 06 — Jardim Guanabara, Campinas/SP, CEP 13073-021).";
+            adminParts.push({ id: 'experiencia', pos: posExperiencia, text: expText });
+          }
+
           var posEndereco = firstIndex(q, [
             'endereco', 'onde fica', 'como chegar', 'localizacao',
             'estacionamento', 'mapa', 'bairro', 'guanabara', 'prime office', 'clovis', 'rua'
           ]);
-          if (posEndereco !== -1 || q === '3') {
+          if ((posEndereco !== -1 && posExperiencia === -1) || q === '3') {
             var enderecoText =
               "🏢 **Endereço do Consultório:**\n" +
-              "📍 **Edifício Prime Office Plaza** — Rua Clóvis Bevilacqua, 243, Sala 06, Jardim Guanabara, Campinas/SP (CEP: 13073-021), próximo à Universidade Presbiteriana Mackenzie e à Avenida Brasil.\n" +
+              "📍 **Edifício Prime Office Plaza** — Rua Clóvis Bevilacqua, 243, Sala 06, Jardim Guanabara, Campinas/SP (CEP: 13073-021), próximo à Universidade Presbiteriana Mackenzie e à Avenida Brasil. **Consultório neste endereço desde 2008.**\n" +
               "• **Estrutura:** 4 vagas em frente ao edifício para pacientes (sem manobrista), estacionamento tranquilo na rua, portaria, elevadores amplos e acessibilidade completa.";
             adminParts.push({ id: 'endereco', pos: posEndereco !== -1 ? posEndereco : 0, text: enderecoText });
           }
